@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js
+.next/
+out/
+build/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Generated Prisma
+src/generated/
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
