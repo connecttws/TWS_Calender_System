@@ -25,15 +25,18 @@ export default async function DashboardBookingPagesPage() {
     headerStore.get("x-forwarded-host") ??
     headerStore.get("host") ??
     "localhost:3005";
-  const proto = headerStore.get("x-forwarded-proto") ?? (rawHost.includes("localhost") ? "http" : "https");
-  const isLocalHost = rawHost.includes("localhost") || rawHost.startsWith("127.0.0.1");
-  const portMatch = rawHost.match(/:(\d+)$/);
+  const cleanHost = rawHost.split(",")[0]?.trim() ?? "localhost:3005";
+  const hostWithoutPort = cleanHost.replace(/:\d+$/, "").toLowerCase();
+  const isLocalHost = hostWithoutPort === "localhost" || hostWithoutPort.endsWith(".localhost") || hostWithoutPort === "127.0.0.1";
+  const proto = headerStore.get("x-forwarded-proto") ?? (isLocalHost ? "http" : "https");
+  const portMatch = cleanHost.match(/:(\d+)$/);
   const portSuffix = portMatch ? `:${portMatch[1]}` : "";
-  const rootDomain = process.env.PLATFORM_ROOT_DOMAIN ?? "twscalendar.com";
+  const rootDomain = (process.env.PLATFORM_ROOT_DOMAIN ?? "twscalendar.com").toLowerCase();
+  const usingCustomRootDomain =
+    hostWithoutPort === rootDomain || hostWithoutPort.endsWith(`.${rootDomain}`);
 
-  let publicBaseUrl = isLocalHost
-    ? `${proto}://localhost${portSuffix}`
-    : `https://book.${rootDomain}`;
+  // Default to the active request origin (e.g. https://twscalendersystem.vercel.app or http://localhost:3005)
+  let publicBaseUrl = `${proto}://${cleanHost}`;
 
   if (session.accountId) {
     try {
@@ -57,13 +60,15 @@ export default async function DashboardBookingPagesPage() {
         timezone = account.timezone;
         bio = account.bio ?? "";
         if (account.agency) {
-          if (isLocalHost) {
+          if (account.agency.customDomain && account.agency.domainVerified) {
+            publicBaseUrl = `https://${account.agency.customDomain}`;
+          } else if (isLocalHost) {
             publicBaseUrl = `${proto}://${account.agency.slug}.localhost${portSuffix}`;
+          } else if (usingCustomRootDomain) {
+            publicBaseUrl = `https://${account.agency.slug}.${rootDomain}`;
           } else {
-            publicBaseUrl =
-              account.agency.customDomain && account.agency.domainVerified
-                ? `https://${account.agency.customDomain}`
-                : `https://${account.agency.slug}.${rootDomain}`;
+            // Single-domain deploy (e.g., https://twscalendersystem.vercel.app) uses /p/:agencySlug/:accountSlug
+            publicBaseUrl = `${proto}://${cleanHost}/p/${account.agency.slug}`;
           }
         }
       }

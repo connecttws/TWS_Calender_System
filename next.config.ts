@@ -54,6 +54,20 @@ const nextConfig: NextConfig = {
           { key: "Content-Security-Policy", value: "frame-ancestors *" },
         ],
       },
+      {
+        source: "/p/:agencySlug/:accountSlug/:eventSlug",
+        headers: [
+          ...BASE_SECURITY_HEADERS,
+          { key: "Content-Security-Policy", value: "frame-ancestors *" },
+        ],
+      },
+      {
+        source: "/p/:agencySlug/:accountSlug",
+        headers: [
+          ...BASE_SECURITY_HEADERS,
+          { key: "Content-Security-Policy", value: "frame-ancestors *" },
+        ],
+      },
     ];
   },
 };

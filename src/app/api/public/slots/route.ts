@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAvailableSlotsForDate, PublicBookingError } from "@/lib/booking-service";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { isValidIanaTimezone } from "@/lib/timezone";
-import { resolveTenantByHost } from "@/lib/tenant-resolver";
+import { resolveTenantByAgencySlug, resolveTenantByHost } from "@/lib/tenant-resolver";
 
 export async function GET(request: NextRequest) {
   try {
@@ -17,6 +17,7 @@ export async function GET(request: NextRequest) {
 
     const accountSlug = request.nextUrl.searchParams.get("accountSlug")?.trim() ?? "";
     const eventSlug = request.nextUrl.searchParams.get("eventSlug")?.trim() ?? "";
+    const agencySlug = request.nextUrl.searchParams.get("agencySlug")?.trim() ?? "";
     const dateStr = request.nextUrl.searchParams.get("date")?.trim() ?? "";
     const visitorTimezone = request.nextUrl.searchParams.get("tz")?.trim() || "Asia/Kolkata";
 
@@ -34,7 +35,14 @@ export async function GET(request: NextRequest) {
       request.headers.get("x-tws-host") ??
       request.headers.get("x-forwarded-host") ??
       request.headers.get("host");
-    const tenant = await resolveTenantByHost(host);
+    let tenant = await resolveTenantByHost(host);
+    if (tenant.agencyId === null && agencySlug) {
+      const pathTenant = await resolveTenantByAgencySlug(agencySlug, host);
+      if (!pathTenant) {
+        return NextResponse.json({ error: "Booking page not found." }, { status: 404 });
+      }
+      tenant = pathTenant;
+    }
 
     const result = await getAvailableSlotsForDate({
       tenant,

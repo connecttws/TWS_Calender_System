@@ -26,6 +26,7 @@ interface BookingWidgetProps {
   brandName: string;
   showPoweredBy: boolean;
   isEmbedded: boolean;
+  agencySlug?: string;
   accountSlug: string;
   accountName: string;
   accountBio: string | null;
@@ -42,6 +43,7 @@ export function BookingWidget({
   brandName,
   showPoweredBy,
   isEmbedded,
+  agencySlug,
   accountSlug,
   accountName,
   accountBio,
@@ -100,6 +102,7 @@ export function BookingWidget({
           date: selectedDate,
           tz: visitorTimezone,
         });
+        if (agencySlug) params.set("agencySlug", agencySlug);
         const res = await fetch(`/api/public/slots?${params.toString()}`);
         const data = (await res.json()) as { slots?: SlotOption[]; error?: string };
         if (active) {
@@ -118,7 +121,7 @@ export function BookingWidget({
     return () => {
       active = false;
     };
-  }, [accountSlug, eventSlug, selectedDate, visitorTimezone]);
+  }, [accountSlug, agencySlug, eventSlug, selectedDate, visitorTimezone]);
 
   async function handleConfirm(e: FormEvent) {
     e.preventDefault();
@@ -133,6 +136,7 @@ export function BookingWidget({
         body: JSON.stringify({
           accountSlug,
           eventSlug,
+          ...(agencySlug ? { agencySlug } : {}),
           startUtc: selectedSlot.startUtc,
           visitorName,
           visitorEmail,

@@ -5,7 +5,7 @@ import {
   PublicBookingError,
 } from "@/lib/booking-service";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import { resolveTenantByHost } from "@/lib/tenant-resolver";
+import { resolveTenantByAgencySlug, resolveTenantByHost } from "@/lib/tenant-resolver";
 
 export async function POST(request: NextRequest) {
   try {
@@ -31,7 +31,14 @@ export async function POST(request: NextRequest) {
       request.headers.get("x-tws-host") ??
       request.headers.get("x-forwarded-host") ??
       request.headers.get("host");
-    const tenant = await resolveTenantByHost(host);
+    let tenant = await resolveTenantByHost(host);
+    if (tenant.agencyId === null && parsed.data.agencySlug) {
+      const pathTenant = await resolveTenantByAgencySlug(parsed.data.agencySlug, host);
+      if (!pathTenant) {
+        return NextResponse.json({ error: "Booking page not found." }, { status: 404 });
+      }
+      tenant = pathTenant;
+    }
 
     const result = await createConcurrencySafeBooking(tenant, parsed.data);
 

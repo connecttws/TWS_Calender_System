@@ -18,6 +18,7 @@ import type { ResolvedTenantContext } from "@/types/tenant";
 export const publicCreateBookingSchema = z.object({
   accountSlug: z.string().trim().min(1),
   eventSlug: z.string().trim().min(1),
+  agencySlug: z.string().trim().min(1).optional(),
   startUtc: z.string().datetime(),
   visitorName: z.string().trim().min(2).max(100),
   visitorEmail: z.string().trim().email(),

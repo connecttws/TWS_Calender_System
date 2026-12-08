@@ -137,3 +137,47 @@ export async function resolveTenantByHost(rawHost: string | null | undefined): P
     return buildPlatformTenantContext(host);
   }
 }
+
+/**
+ * Resolves an active Agency white-label context by slug (used for path-based
+ * routing on single-domain deployments like *.vercel.app).
+ */
+export async function resolveTenantByAgencySlug(
+  agencySlug: string,
+  rawHost: string | null | undefined
+): Promise<ResolvedTenantContext | null> {
+  const host = normalizeHost(rawHost);
+  const slug = agencySlug.trim().toLowerCase();
+  if (!slug) return null;
+
+  const cacheKey = `tenant:slug:${slug}:${host}`;
+  const cached = await cacheGet<ResolvedTenantContext>(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const agency = await prisma.agency.findFirst({
+      where: { slug, status: "ACTIVE" },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        whitelabelMode: true,
+        brandingJson: true,
+      },
+    });
+    if (!agency) return null;
+
+    const context: ResolvedTenantContext = {
+      scopeType: "AGENCY",
+      agencyId: agency.id,
+      agencySlug: agency.slug,
+      whitelabelMode: agency.whitelabelMode as WhiteLabelMode,
+      resolvedHost: host,
+      branding: parseBrandingJson(agency.brandingJson, agency.name),
+    };
+    await cacheSet(cacheKey, context, 60);
+    return context;
+  } catch {
+    return null;
+  }
+}
