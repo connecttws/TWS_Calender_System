@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { PoweredByBadge } from "@/components/public/PoweredByBadge";
 import type { IntakeQuestion } from "@/lib/customer-validators";
 
 const COMMON_TIMEZONES = [
@@ -501,11 +502,7 @@ export function BookingWidget({
             </Link>
           </div>
         </div>
-        {showPoweredBy ? (
-          <div className="border-t border-slate-100 bg-slate-50 px-6 py-2.5 text-center text-[11px] font-medium text-slate-500">
-            Powered by <span className="font-semibold text-slate-800">TWS Calendar</span>
-          </div>
-        ) : null}
+        {showPoweredBy ? <PoweredByBadge /> : null}
       </div>
     );
   }
@@ -829,14 +826,7 @@ export function BookingWidget({
           </div>
         </div>
 
-        {showPoweredBy ? (
-          <div className="border-t border-slate-200 bg-slate-50 px-6 py-2.5 flex items-center justify-between text-[11px] text-slate-500">
-            <span>{brandName}</span>
-            <span className="font-medium">
-              Powered by <strong className="font-semibold text-slate-800">TWS Calendar</strong>
-            </span>
-          </div>
-        ) : null}
+        {showPoweredBy ? <PoweredByBadge /> : null}
       </div>
     </div>
   );

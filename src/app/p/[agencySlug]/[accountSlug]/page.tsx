@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
 import { PublicLightTheme } from "@/components/PublicLightTheme";
+import { PoweredByBadge } from "@/components/public/PoweredByBadge";
 import { prisma } from "@/lib/db";
 import { getRequestTenant } from "@/lib/request-tenant";
 import { resolveTenantByAgencySlug } from "@/lib/tenant-resolver";
@@ -106,9 +107,7 @@ export default async function PathAgencyAccountProfilePage({
           )}
         </div>
 
-        {showPoweredBy ? (
-          <p className="text-center text-xs text-slate-400">Powered by TWS Calendar</p>
-        ) : null}
+        {showPoweredBy ? <PoweredByBadge variant="standalone" /> : null}
       </div>
     </div>
   );

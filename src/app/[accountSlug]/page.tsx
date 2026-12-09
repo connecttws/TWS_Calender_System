@@ -2,6 +2,7 @@ import { Calendar, Clock, MapPin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PublicLightTheme } from "@/components/PublicLightTheme";
+import { PoweredByBadge } from "@/components/public/PoweredByBadge";
 import { prisma } from "@/lib/db";
 import { getRequestTenant } from "@/lib/request-tenant";
 
@@ -91,9 +92,7 @@ export default async function PublicAccountProfilePage({
           )}
         </div>
 
-        {showPoweredBy ? (
-          <p className="text-center text-xs text-slate-400">Powered by TWS Calendar</p>
-        ) : null}
+        {showPoweredBy ? <PoweredByBadge variant="standalone" /> : null}
       </div>
     </div>
   );

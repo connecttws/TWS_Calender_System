@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { PublicLightTheme } from "@/components/PublicLightTheme";
 import { ManageBookingClient } from "@/components/public/ManageBookingClient";
+import { PoweredByBadge } from "@/components/public/PoweredByBadge";
 import { hashManageToken } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
 
@@ -45,9 +46,7 @@ export default async function ManageBookingPage({
           eventType: booking.eventType,
         }}
       />
-      {showPoweredBy ? (
-        <p className="text-center text-xs text-slate-400">Powered by TWS Calendar</p>
-      ) : null}
+      {showPoweredBy ? <PoweredByBadge variant="standalone" /> : null}
     </div>
   );
 }
