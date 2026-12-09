@@ -44,6 +44,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(
       {
+        ok: true,
+        status: 200,
         booking: {
           id: result.booking.id,
           startUtc: result.booking.startUtc,
@@ -59,7 +61,7 @@ export async function POST(request: NextRequest) {
         eventTitle: result.eventTitle,
         accountName: result.accountName,
       },
-      { status: 201 }
+      { status: 200 }
     );
   } catch (error) {
     if (error instanceof PublicBookingError) {

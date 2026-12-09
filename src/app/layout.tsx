@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import { getRequestTenant } from "@/lib/request-tenant";
 import "./globals.css";
 
-const THEME_INIT_SCRIPT = `(function(){try{var p=new URLSearchParams(window.location.search).get('theme');var s=localStorage.getItem('tws_theme');var d=p==='dark'||(!p&&(s==='dark'||(!s&&window.matchMedia('(prefers-color-scheme: dark)').matches)));if(p==='light'){d=false;}document.documentElement.classList.toggle('dark',d);}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var q=new URLSearchParams(window.location.search);var p=q.get('theme');var emb=q.get('embed')==='inline';var s=localStorage.getItem('tws_theme');var d=p==='dark'||(!p&&!emb&&(s==='dark'||(!s&&window.matchMedia('(prefers-color-scheme: dark)').matches)));if(p==='light'){d=false;}document.documentElement.classList.toggle('dark',d);}catch(e){}})();`;
 
 export async function generateMetadata(): Promise<Metadata> {
   const tenant = await getRequestTenant();

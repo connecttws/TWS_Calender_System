@@ -12,7 +12,7 @@ export default async function PathAgencyEventBookingPage({
   searchParams,
 }: {
   params: Promise<{ agencySlug: string; accountSlug: string; eventSlug: string }>;
-  searchParams: Promise<{ embed?: string }>;
+  searchParams: Promise<{ embed?: string; name?: string; email?: string; phone?: string }>;
 }) {
   const [{ agencySlug, accountSlug, eventSlug }, sp, hostTenant] = await Promise.all([
     params,
@@ -43,11 +43,15 @@ export default async function PathAgencyEventBookingPage({
 
   return (
     <div
-      className={isEmbedded ? "p-2 bg-transparent" : "min-h-screen bg-slate-50 py-10 px-4 relative"}
+      className={
+        isEmbedded
+          ? "min-h-screen bg-white dark:bg-slate-950 p-1 sm:p-2"
+          : "min-h-screen bg-slate-50 py-10 px-4 relative"
+      }
       style={themeVars}
     >
       {!isEmbedded ? (
-        <div className="fixed top-4 right-4">
+        <div className="fixed top-4 right-4 z-20">
           <ThemeToggle />
         </div>
       ) : null}
@@ -66,6 +70,9 @@ export default async function PathAgencyEventBookingPage({
         locationType={resolved.eventType.locationType}
         locationValue={resolved.eventType.locationValue}
         intakeQuestions={intakeQuestions}
+        initialVisitorName={sp.name ?? ""}
+        initialVisitorEmail={sp.email ?? ""}
+        initialVisitorPhone={sp.phone ?? ""}
       />
     </div>
   );
