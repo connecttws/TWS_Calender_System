@@ -1,6 +1,7 @@
 import { jwtVerify } from "jose";
 import { NextRequest, NextResponse } from "next/server";
 import { recordAuditLog } from "@/lib/audit";
+import { invalidateAccountSlotCache } from "@/lib/booking-service";
 import { encryptSecret } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
 import { getGoogleOAuthConfig, invalidateGoogleBusyCache } from "@/lib/google-calendar";
@@ -97,7 +98,10 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    await invalidateGoogleBusyCache(accountId);
+    await Promise.all([
+      invalidateGoogleBusyCache(accountId),
+      invalidateAccountSlotCache(accountId),
+    ]);
     await recordAuditLog({
       actorUserId: userId,
       accountId,

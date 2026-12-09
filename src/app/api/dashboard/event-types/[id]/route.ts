@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError, requireApiSession } from "@/lib/api-auth";
 import { recordAuditLog } from "@/lib/audit";
+import { invalidateAccountSlotCache } from "@/lib/booking-service";
 import { updateEventTypeSchema } from "@/lib/customer-validators";
 import { prisma } from "@/lib/db";
 import {
@@ -80,6 +81,8 @@ export async function PATCH(
       },
     });
 
+    await invalidateAccountSlotCache(existing.accountId);
+
     await recordAuditLog({
       actorUserId: session.userId,
       impersonatedBy: session.impersonatedBy,
@@ -116,6 +119,7 @@ export async function DELETE(
     assertCanAccessAccount(session, existing.account);
 
     await prisma.eventType.delete({ where: { id: existing.id } });
+    await invalidateAccountSlotCache(existing.accountId);
 
     await recordAuditLog({
       actorUserId: session.userId,

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError, requireApiSession } from "@/lib/api-auth";
 import { recordAuditLog } from "@/lib/audit";
+import { invalidateAccountSlotCache } from "@/lib/booking-service";
 import { bookingActionSchema } from "@/lib/customer-validators";
 import { prisma } from "@/lib/db";
 import {
@@ -95,6 +96,8 @@ export async function PATCH(
         },
       });
     }
+
+    await invalidateAccountSlotCache(existing.accountId);
 
     await recordAuditLog({
       actorUserId: session.userId,

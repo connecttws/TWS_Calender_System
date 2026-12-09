@@ -8,6 +8,8 @@ import {
 } from "../src/lib/crypto";
 import type { WeeklyRules } from "../src/lib/customer-validators";
 import { computeAvailableSlots, zonedWallTimeToUtc } from "../src/lib/slot-engine";
+import { getAccountSlotCacheVersion, invalidateAccountSlotCache } from "../src/lib/booking-service";
+import { normalizeIanaTimezone } from "../src/lib/timezone";
 
 const BASE_WEEKLY: WeeklyRules = {
   mon: [{ start: "09:00", end: "12:00" }],
@@ -129,4 +131,18 @@ test("AES-256-GCM secret encryption and manage token hashing", () => {
 
   const { rawToken, tokenHash } = generateManageToken();
   assert.equal(hashManageToken(rawToken), tokenHash);
+});
+
+test("normalizeIanaTimezone and slot cache version invalidation work cleanly", async () => {
+  assert.equal(normalizeIanaTimezone("Asia/Calcutta"), "Asia/Kolkata");
+  assert.equal(normalizeIanaTimezone("America/New_York"), "America/New_York");
+  assert.equal(normalizeIanaTimezone("Invalid/Zone", "Asia/Kolkata"), "Asia/Kolkata");
+
+  const accountId = `test-acc-${Date.now()}`;
+  const initialVer = await getAccountSlotCacheVersion(accountId);
+  assert.equal(initialVer, "0");
+
+  await invalidateAccountSlotCache(accountId);
+  const nextVer = await getAccountSlotCacheVersion(accountId);
+  assert.notEqual(nextVer, "0");
 });

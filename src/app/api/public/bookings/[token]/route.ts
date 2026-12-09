@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
-import { publicManageBookingSchema } from "@/lib/booking-service";
+import { invalidateAccountSlotCache, publicManageBookingSchema } from "@/lib/booking-service";
 import { hashManageToken } from "@/lib/crypto";
 import type { TimeWindow, WeeklyRules } from "@/lib/customer-validators";
 import { prisma } from "@/lib/db";
@@ -137,6 +137,7 @@ export async function PATCH(
       if (existing.googleEventId) {
         await deleteGoogleCalendarEvent(existing.accountId, existing.googleEventId);
       }
+      await invalidateAccountSlotCache(existing.accountId);
 
       return NextResponse.json({ booking: updated });
     }
@@ -238,6 +239,7 @@ export async function PATCH(
         endUtc: newEnd,
       });
     }
+    await invalidateAccountSlotCache(existing.accountId);
 
     return NextResponse.json({ booking: updated });
   } catch (error) {

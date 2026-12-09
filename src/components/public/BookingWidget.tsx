@@ -29,7 +29,7 @@ const COMMON_TIMEZONES = [
 
 const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-interface SlotOption {
+export interface SlotOption {
   startUtc: string;
   endUtc: string;
   labelVisitorTz: string;
@@ -37,7 +37,7 @@ interface SlotOption {
 
 interface BookingWidgetProps {
   brandName: string;
-  showPoweredBy: boolean;
+  showPoweredBy?: boolean;
   isEmbedded: boolean;
   agencySlug?: string;
   accountSlug: string;
@@ -53,6 +53,9 @@ interface BookingWidgetProps {
   initialVisitorName?: string;
   initialVisitorEmail?: string;
   initialVisitorPhone?: string;
+  initialTimezone?: string;
+  initialDateStr?: string;
+  initialSlotsByDate?: Record<string, SlotOption[]>;
 }
 
 function postParentEvent(payload: Record<string, unknown>) {
@@ -64,21 +67,46 @@ function postParentEvent(payload: Record<string, unknown>) {
   }
 }
 
+function normalizeBrowserTz(raw: string | undefined | null, fallback: string): string {
+  if (!raw) return fallback;
+  if (raw === "Asia/Calcutta") return "Asia/Kolkata";
+  if (raw === "Asia/Katmandu") return "Asia/Kathmandu";
+  return raw;
+}
+
 function toIsoDateLocal(year: number, monthIndex: number, day: number): string {
   return `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-function getInitialBookingDate(): Date {
+function getTodayIsoInZone(timeZone: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date());
+    const y = parts.find((p) => p.type === "year")?.value;
+    const m = parts.find((p) => p.type === "month")?.value;
+    const d = parts.find((p) => p.type === "day")?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {
+    // Fallback to UTC
+  }
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getFallbackBookingDate(): string {
   const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
   const day = d.getUTCDay();
   if (day === 6) d.setUTCDate(d.getUTCDate() + 2);
   else if (day === 0) d.setUTCDate(d.getUTCDate() + 1);
-  return d;
+  return d.toISOString().slice(0, 10);
 }
 
 export function BookingWidget({
   brandName,
-  showPoweredBy,
+  showPoweredBy = true,
   isEmbedded,
   agencySlug,
   accountSlug,
@@ -94,36 +122,52 @@ export function BookingWidget({
   initialVisitorName = "",
   initialVisitorEmail = "",
   initialVisitorPhone = "",
+  initialTimezone = "Asia/Kolkata",
+  initialDateStr,
+  initialSlotsByDate,
 }: BookingWidgetProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const inFlightKeysRef = useRef<Set<string>>(new Set());
 
   const detectedTimezone = useSyncExternalStore(
     () => () => {},
     () => {
       try {
-        return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
+        return normalizeBrowserTz(
+          Intl.DateTimeFormat().resolvedOptions().timeZone,
+          initialTimezone
+        );
       } catch {
-        return "Asia/Kolkata";
+        return initialTimezone;
       }
     },
-    () => "Asia/Kolkata"
+    () => initialTimezone
   );
 
   const [customTimezone, setCustomTimezone] = useState<string | null>(null);
   const visitorTimezone = customTimezone ?? detectedTimezone;
 
-  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
-  const [selectedDate, setSelectedDate] = useState(() =>
-    getInitialBookingDate().toISOString().slice(0, 10)
+  const todayIso = useMemo(() => getTodayIsoInZone(visitorTimezone), [visitorTimezone]);
+
+  const [selectedDate, setSelectedDate] = useState(
+    () => initialDateStr || getFallbackBookingDate()
   );
 
   const [viewMonth, setViewMonth] = useState(() => {
-    const d = getInitialBookingDate();
+    const startIso = initialDateStr || getFallbackBookingDate();
+    const [y, m] = startIso.split("-").map(Number);
+    if (Number.isFinite(y) && Number.isFinite(m)) {
+      return { year: y, month: m - 1 };
+    }
+    const d = new Date();
     return { year: d.getUTCFullYear(), month: d.getUTCMonth() };
   });
 
-  const [slots, setSlots] = useState<SlotOption[]>([]);
-  const [loadingSlots, setLoadingSlots] = useState(false);
+  // Client-side memory cache keyed by [timezone][YYYY-MM-DD] seeded from SSR/Redis preload
+  const [slotsByTzAndDate, setSlotsByTzAndDate] = useState<
+    Record<string, Record<string, SlotOption[]>>
+  >(() => (initialSlotsByDate ? { [initialTimezone]: initialSlotsByDate } : {}));
+
   const [selectedSlot, setSelectedSlot] = useState<SlotOption | null>(null);
 
   const [visitorName, setVisitorName] = useState(initialVisitorName);
@@ -138,6 +182,13 @@ export function BookingWidget({
     meetingUrl: string | null;
     managePath: string;
   } | null>(null);
+
+  const tzSlotMap = slotsByTzAndDate[visitorTimezone];
+  const hasSelectedDateCached = Boolean(
+    tzSlotMap && Object.prototype.hasOwnProperty.call(tzSlotMap, selectedDate)
+  );
+  const slots = useMemo(() => tzSlotMap?.[selectedDate] ?? [], [tzSlotMap, selectedDate]);
+  const loadingSlots = !hasSelectedDateCached && !error;
 
   // Notify embedding landing page that widget loaded & observe height changes
   useEffect(() => {
@@ -160,39 +211,121 @@ export function BookingWidget({
     return () => observer.disconnect();
   }, [selectedSlot, confirmed, slots.length, error]);
 
+  // Fetch a 35-day Redis-cached window ONLY when the clicked date isn't already in memory
   useEffect(() => {
+    if (hasSelectedDateCached) {
+      return;
+    }
+
+    const reqKey = `${visitorTimezone}:${selectedDate}`;
+    if (inFlightKeysRef.current.has(reqKey)) {
+      return;
+    }
+
     let active = true;
-    async function fetchSlots() {
-      setLoadingSlots(true);
-      setSelectedSlot(null);
+    inFlightKeysRef.current.add(reqKey);
+
+    async function fetchRange() {
       setError(null);
       try {
         const params = new URLSearchParams({
           accountSlug,
           eventSlug,
           date: selectedDate,
+          days: "35",
           tz: visitorTimezone,
         });
         if (agencySlug) params.set("agencySlug", agencySlug);
+
         const res = await fetch(`/api/public/slots?${params.toString()}`);
-        const data = (await res.json()) as { slots?: SlotOption[]; error?: string };
+        const data = (await res.json()) as {
+          slots?: SlotOption[];
+          slotsByDate?: Record<string, SlotOption[]>;
+          error?: string;
+        };
+
+        if (!active) return;
+
+        if (res.ok) {
+          const incomingMap = data.slotsByDate ?? { [selectedDate]: data.slots ?? [] };
+          setSlotsByTzAndDate((prev) => ({
+            ...prev,
+            [visitorTimezone]: {
+              ...(prev[visitorTimezone] ?? {}),
+              ...incomingMap,
+            },
+          }));
+        } else {
+          setError(data.error ?? "Unable to load slots");
+        }
+      } catch {
         if (active) {
-          if (res.ok) {
-            setSlots(data.slots ?? []);
-          } else {
-            setSlots([]);
-            setError(data.error ?? "Unable to load slots");
-          }
+          setError("Unable to load slots right now. Please try again.");
         }
       } finally {
-        if (active) setLoadingSlots(false);
+        inFlightKeysRef.current.delete(reqKey);
       }
     }
-    void fetchSlots();
+
+    void fetchRange();
     return () => {
       active = false;
     };
-  }, [accountSlug, agencySlug, eventSlug, selectedDate, visitorTimezone]);
+  }, [accountSlug, agencySlug, eventSlug, hasSelectedDateCached, selectedDate, visitorTimezone]);
+
+  // Warm the visible calendar month silently in background when user pages months
+  useEffect(() => {
+    const midMonthIso = toIsoDateLocal(viewMonth.year, viewMonth.month, 15);
+    if (midMonthIso < todayIso) return;
+    if (tzSlotMap && Object.prototype.hasOwnProperty.call(tzSlotMap, midMonthIso)) {
+      return;
+    }
+
+    const monthStart = toIsoDateLocal(viewMonth.year, viewMonth.month, 1);
+    const fetchFrom = monthStart < todayIso ? todayIso : monthStart;
+    const reqKey = `prefetch:${visitorTimezone}:${fetchFrom}`;
+    if (inFlightKeysRef.current.has(reqKey)) return;
+
+    let active = true;
+    inFlightKeysRef.current.add(reqKey);
+
+    async function prefetchMonth() {
+      try {
+        const params = new URLSearchParams({
+          accountSlug,
+          eventSlug,
+          date: fetchFrom,
+          days: "35",
+          tz: visitorTimezone,
+        });
+        if (agencySlug) params.set("agencySlug", agencySlug);
+
+        const res = await fetch(`/api/public/slots?${params.toString()}`);
+        if (!res.ok || !active) return;
+        const data = (await res.json()) as {
+          slotsByDate?: Record<string, SlotOption[]>;
+        };
+        if (active && data.slotsByDate) {
+          setSlotsByTzAndDate((prev) => ({
+            ...prev,
+            [visitorTimezone]: {
+              ...(prev[visitorTimezone] ?? {}),
+              ...data.slotsByDate,
+            },
+          }));
+        }
+      } catch {
+        // Silent background prefetch
+      } finally {
+        inFlightKeysRef.current.delete(reqKey);
+      }
+    }
+
+    void prefetchMonth();
+    return () => {
+      active = false;
+    };
+  }, [accountSlug, agencySlug, eventSlug, todayIso, tzSlotMap, viewMonth.month, viewMonth.year, visitorTimezone]);
 
   const calendarCells = useMemo(() => {
     const firstDay = new Date(Date.UTC(viewMonth.year, viewMonth.month, 1));
@@ -227,6 +360,12 @@ export function BookingWidget({
       timeZone: "UTC",
     }).format(d);
   }, [selectedDate]);
+
+  function handleSelectDate(iso: string) {
+    setSelectedDate(iso);
+    setSelectedSlot(null);
+    setError(null);
+  }
 
   function handleSelectSlot(slot: SlotOption) {
     setSelectedSlot(slot);
@@ -277,6 +416,20 @@ export function BookingWidget({
         return;
       }
 
+      const bookedStart = selectedSlot.startUtc;
+      setSlotsByTzAndDate((prev) => {
+        const currentTz = prev[visitorTimezone];
+        if (!currentTz) return prev;
+        const daySlots = currentTz[selectedDate] ?? [];
+        return {
+          ...prev,
+          [visitorTimezone]: {
+            ...currentTz,
+            [selectedDate]: daySlots.filter((s) => s.startUtc !== bookedStart),
+          },
+        };
+      });
+
       const confirmedStart = data.booking?.startUtc ?? selectedSlot.startUtc;
       const managePath = data.managePath ?? "/";
       setConfirmed({
@@ -311,355 +464,380 @@ export function BookingWidget({
     return (
       <div
         ref={rootRef}
-        className="max-w-lg mx-auto rounded-2xl border border-slate-200 bg-white p-8 text-center space-y-4 shadow-xs"
+        className="max-w-lg mx-auto rounded-2xl border border-slate-200 bg-white text-slate-900 overflow-hidden shadow-xs"
       >
-        <div className="mx-auto h-14 w-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
-          <CheckCircle2 className="h-8 w-8" />
-        </div>
-        <h2 className="text-xl font-bold text-slate-900">Appointment Confirmed!</h2>
-        <p className="text-sm text-slate-600">
-          Your <strong>{eventTitle}</strong> with <strong>{accountName}</strong> is booked.
-        </p>
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs text-slate-700 space-y-1.5">
-          <p className="font-semibold text-sm text-slate-900">
-            {new Date(confirmed.startUtc).toLocaleString("en-US", {
-              timeZone: visitorTimezone,
-              dateStyle: "full",
-              timeStyle: "short",
-            })}
+        <div className="p-8 text-center space-y-4">
+          <div className="mx-auto h-14 w-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <CheckCircle2 className="h-8 w-8" />
+          </div>
+          <h2 className="text-xl font-bold text-slate-900">Appointment Confirmed!</h2>
+          <p className="text-sm text-slate-600">
+            Your <strong>{eventTitle}</strong> with <strong>{accountName}</strong> is booked.
           </p>
-          <p className="text-slate-500">Timezone: {visitorTimezone}</p>
-          {confirmed.meetingUrl ? (
-            <p className="pt-1 inline-flex items-center gap-1.5 text-blue-600 font-semibold">
-              <Video className="h-4 w-4" />
-              <a href={confirmed.meetingUrl} target="_blank" rel="noreferrer" className="underline">
-                Join Google Meet
-              </a>
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs text-slate-700 space-y-1.5">
+            <p className="font-semibold text-sm text-slate-900">
+              {new Date(confirmed.startUtc).toLocaleString("en-US", {
+                timeZone: visitorTimezone,
+                dateStyle: "full",
+                timeStyle: "short",
+              })}
             </p>
-          ) : null}
-        </div>
-        <div className="pt-2">
-          <Link
-            href={confirmed.managePath}
-            className="inline-flex items-center justify-center rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Need to Reschedule or Cancel?
-          </Link>
+            <p className="text-slate-500">Timezone: {visitorTimezone}</p>
+            {confirmed.meetingUrl ? (
+              <p className="pt-1 inline-flex items-center gap-1.5 text-blue-600 font-semibold">
+                <Video className="h-4 w-4" />
+                <a href={confirmed.meetingUrl} target="_blank" rel="noreferrer" className="underline">
+                  Join Google Meet
+                </a>
+              </p>
+            ) : null}
+          </div>
+          <div className="pt-2">
+            <Link
+              href={confirmed.managePath}
+              className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Need to Reschedule or Cancel?
+            </Link>
+          </div>
         </div>
         {showPoweredBy ? (
-          <p className="text-[11px] text-slate-400 pt-2">Powered by TWS Calendar</p>
+          <div className="border-t border-slate-100 bg-slate-50 px-6 py-2.5 text-center text-[11px] font-medium text-slate-500">
+            Powered by <span className="font-semibold text-slate-800">TWS Calendar</span>
+          </div>
         ) : null}
       </div>
     );
   }
 
   return (
-    <div ref={rootRef} className={isEmbedded ? "w-full max-w-5xl mx-auto" : "max-w-5xl mx-auto"}>
+    <div
+      ref={rootRef}
+      className={isEmbedded ? "w-full max-w-5xl mx-auto text-slate-900" : "max-w-5xl mx-auto text-slate-900"}
+    >
       <div
         className={
           isEmbedded
-            ? "bg-white overflow-hidden grid lg:grid-cols-12"
-            : "rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden grid lg:grid-cols-12"
+            ? "bg-white rounded-2xl border border-slate-100 overflow-hidden"
+            : "rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden"
         }
       >
-        {/* Left Sidebar: Host & Event Summary */}
-        <div className="lg:col-span-4 bg-slate-50/70 border-b lg:border-b-0 lg:border-r border-slate-200 p-6 sm:p-7 flex flex-col justify-between gap-6">
-          <div className="space-y-4">
-            <div className="flex items-center gap-2.5">
-              <div
-                className="h-9 w-9 rounded-xl flex items-center justify-center text-white shadow-xs shrink-0"
-                style={{ backgroundColor: "var(--brand-primary)" }}
-              >
-                <Calendar className="h-4 w-4" />
-              </div>
-              <span className="text-xs font-semibold tracking-wide uppercase text-slate-500">
-                {brandName}
-              </span>
-            </div>
-
-            <div>
-              <p className="text-sm font-medium text-slate-500">{accountName}</p>
-              <h1 className="text-2xl font-bold text-slate-900 mt-1 leading-snug">
-                {eventTitle}
-              </h1>
-              {eventDescription ? (
-                <p className="mt-2.5 text-sm text-slate-600 leading-relaxed">{eventDescription}</p>
-              ) : accountBio ? (
-                <p className="mt-2.5 text-sm text-slate-600 leading-relaxed">{accountBio}</p>
-              ) : null}
-            </div>
-
-            <div className="space-y-2.5 pt-2 text-sm text-slate-600">
+        <div className="grid lg:grid-cols-12">
+          {/* Left Sidebar: Host & Event Summary */}
+          <div className="lg:col-span-4 bg-slate-50 border-b lg:border-b-0 lg:border-r border-slate-200 p-6 sm:p-7 flex flex-col justify-between gap-6">
+            <div className="space-y-4">
               <div className="flex items-center gap-2.5">
-                <Clock className="h-4 w-4 text-slate-400 shrink-0" />
-                <span className="font-medium">{durationMinutes} minutes</span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <MapPin className="h-4 w-4 text-slate-400 shrink-0" />
-                <span>
-                  {locationType.replace("_", " ")}
-                  {locationValue ? ` · ${locationValue}` : ""}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {selectedSlot ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs space-y-1">
-              <p className="font-semibold text-slate-900">{selectedDateLabel}</p>
-              <p className="text-slate-600 font-medium">
-                {selectedSlot.labelVisitorTz} ({visitorTimezone})
-              </p>
-            </div>
-          ) : null}
-        </div>
-
-        {/* Right Workspace: Calendar + Time Slots OR Visitor Form */}
-        <div className="lg:col-span-8 p-6 sm:p-7">
-          {error ? (
-            <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
-              {error}
-            </div>
-          ) : null}
-
-          {!selectedSlot ? (
-            <div className="grid gap-6 md:grid-cols-12">
-              {/* Interactive Month Calendar */}
-              <div className="md:col-span-7 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-base font-bold text-slate-900">Select a Date &amp; Time</h2>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => stepMonth(-1)}
-                      aria-label="Previous month"
-                      className="h-8 w-8 rounded-full border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    <span className="px-2 text-xs font-semibold text-slate-700 min-w-28 text-center">
-                      {monthHeading}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => stepMonth(1)}
-                      aria-label="Next month"
-                      className="h-8 w-8 rounded-full border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100"
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-7 gap-1 text-center">
-                  {WEEKDAY_SHORT.map((wd) => (
-                    <div
-                      key={wd}
-                      className="py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
-                    >
-                      {wd}
-                    </div>
-                  ))}
-
-                  {calendarCells.map((cell, idx) => {
-                    if (!cell.day || !cell.iso) {
-                      return <div key={`empty-${idx}`} className="h-10" />;
-                    }
-                    const isPast = cell.iso < todayIso;
-                    const isSelected = cell.iso === selectedDate;
-                    const isToday = cell.iso === todayIso;
-
-                    return (
-                      <button
-                        key={cell.iso}
-                        type="button"
-                        disabled={isPast}
-                        onClick={() => setSelectedDate(cell.iso!)}
-                        className={`relative mx-auto h-10 w-10 rounded-full text-sm font-semibold transition flex items-center justify-center ${
-                          isSelected
-                            ? "text-white shadow-sm"
-                            : isPast
-                              ? "text-slate-300 cursor-not-allowed"
-                              : "text-slate-700 hover:bg-slate-100"
-                        }`}
-                        style={isSelected ? { backgroundColor: "var(--brand-primary)" } : undefined}
-                      >
-                        {cell.day}
-                        {isToday && !isSelected ? (
-                          <span
-                            className="absolute bottom-1 h-1 w-1 rounded-full"
-                            style={{ backgroundColor: "var(--brand-primary)" }}
-                          />
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Timezone Picker */}
-                <div className="pt-2 border-t border-slate-100">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                    <Globe className="inline h-3.5 w-3.5 mr-1 -mt-0.5" />
-                    Time Zone
-                  </label>
-                  <select
-                    value={visitorTimezone}
-                    onChange={(e) => setCustomTimezone(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    {timezoneOptions.map((tz) => (
-                      <option key={tz} value={tz}>
-                        {tz}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Available Time Slots Column */}
-              <div className="md:col-span-5 flex flex-col">
-                <p className="text-sm font-semibold text-slate-800 mb-3">{selectedDateLabel}</p>
-
-                {loadingSlots ? (
-                  <div className="space-y-2">
-                    {[1, 2, 3, 4, 5].map((n) => (
-                      <div
-                        key={n}
-                        className="h-10 rounded-xl bg-slate-100 animate-pulse"
-                      />
-                    ))}
-                  </div>
-                ) : slots.length === 0 ? (
-                  <div className="flex-1 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 flex flex-col items-center justify-center text-center">
-                    <p className="text-xs font-semibold text-slate-600">
-                      No open times on this date
-                    </p>
-                    <p className="mt-1 text-[11px] text-slate-400">
-                      Try selecting another weekday on the calendar.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-                    {slots.map((slot) => (
-                      <button
-                        key={slot.startUtc}
-                        type="button"
-                        onClick={() => handleSelectSlot(slot)}
-                        className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:border-slate-900 hover:bg-slate-50 transition tabular-nums text-center"
-                      >
-                        {slot.labelVisitorTz}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
-            <form onSubmit={handleConfirm} className="space-y-4">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">Enter Your Details</h2>
-                  <p className="text-xs text-slate-500">
-                    {selectedDateLabel} · {selectedSlot.labelVisitorTz} ({visitorTimezone})
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedSlot(null)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                <div
+                  className="h-9 w-9 rounded-xl flex items-center justify-center text-white shadow-xs shrink-0"
+                  style={{ backgroundColor: "var(--brand-primary)" }}
                 >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  Change Time
-                </button>
-              </div>
-
-              <div className="grid gap-3.5 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">Your Name *</label>
-                  <input
-                    required
-                    value={visitorName}
-                    onChange={(e) => setVisitorName(e.target.value)}
-                    placeholder="Full name"
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
+                  <Calendar className="h-4 w-4" />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">Email *</label>
-                  <input
-                    type="email"
-                    required
-                    value={visitorEmail}
-                    onChange={(e) => setVisitorEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
+                <span className="text-xs font-semibold tracking-wide uppercase text-slate-500">
+                  {brandName}
+                </span>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Phone / WhatsApp (Optional)
-                </label>
-                <input
-                  value={visitorPhone}
-                  onChange={(e) => setVisitorPhone(e.target.value)}
-                  placeholder="+91 98765 43210"
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
+                <p className="text-sm font-medium text-slate-500">{accountName}</p>
+                <h1 className="text-2xl font-bold text-slate-900 mt-1 leading-snug">
+                  {eventTitle}
+                </h1>
+                {eventDescription ? (
+                  <p className="mt-2.5 text-sm text-slate-600 leading-relaxed">{eventDescription}</p>
+                ) : accountBio ? (
+                  <p className="mt-2.5 text-sm text-slate-600 leading-relaxed">{accountBio}</p>
+                ) : null}
               </div>
 
-              {intakeQuestions.map((q) => (
-                <div key={q.id}>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    {q.label} {q.required ? "*" : ""}
-                  </label>
-                  {q.type === "textarea" ? (
-                    <textarea
-                      rows={3}
-                      required={q.required}
-                      value={intakeAnswers[q.id] ?? ""}
-                      onChange={(e) =>
-                        setIntakeAnswers({ ...intakeAnswers, [q.id]: e.target.value })
+              <div className="space-y-2.5 pt-2 text-sm text-slate-600">
+                <div className="flex items-center gap-2.5">
+                  <Clock className="h-4 w-4 text-slate-400 shrink-0" />
+                  <span className="font-medium">{durationMinutes} minutes</span>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <MapPin className="h-4 w-4 text-slate-400 shrink-0" />
+                  <span>
+                    {locationType.replace("_", " ")}
+                    {locationValue ? ` · ${locationValue}` : ""}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {selectedSlot ? (
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs space-y-1">
+                <p className="font-semibold text-slate-900">{selectedDateLabel}</p>
+                <p className="text-slate-600 font-medium">
+                  {selectedSlot.labelVisitorTz} ({visitorTimezone})
+                </p>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Right Workspace: Calendar + Time Slots OR Visitor Form */}
+          <div className="lg:col-span-8 bg-white p-6 sm:p-7">
+            {error ? (
+              <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
+                {error}
+              </div>
+            ) : null}
+
+            {!selectedSlot ? (
+              <div className="grid gap-6 md:grid-cols-12">
+                {/* Interactive Month Calendar */}
+                <div className="md:col-span-7 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-bold text-slate-900">Select a Date &amp; Time</h2>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => stepMonth(-1)}
+                        aria-label="Previous month"
+                        className="h-8 w-8 rounded-full border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-100"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      <span className="px-2 text-xs font-semibold text-slate-700 min-w-28 text-center">
+                        {monthHeading}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => stepMonth(1)}
+                        aria-label="Next month"
+                        className="h-8 w-8 rounded-full border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-100"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-1 text-center">
+                    {WEEKDAY_SHORT.map((wd) => (
+                      <div
+                        key={wd}
+                        className="py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
+                      >
+                        {wd}
+                      </div>
+                    ))}
+
+                    {calendarCells.map((cell, idx) => {
+                      if (!cell.day || !cell.iso) {
+                        return <div key={`empty-${idx}`} className="h-10" />;
                       }
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
+                      const isPast = cell.iso < todayIso;
+                      const isSelected = cell.iso === selectedDate;
+                      const isToday = cell.iso === todayIso;
+                      const dayCachedSlots = tzSlotMap?.[cell.iso];
+                      const hasLoadedAvailability = dayCachedSlots !== undefined;
+                      const hasOpenSlots = hasLoadedAvailability && dayCachedSlots.length > 0;
+                      const isKnownClosed = hasLoadedAvailability && dayCachedSlots.length === 0;
+
+                      return (
+                        <button
+                          key={cell.iso}
+                          type="button"
+                          disabled={isPast}
+                          onClick={() => handleSelectDate(cell.iso!)}
+                          className={`relative mx-auto h-10 w-10 rounded-full text-sm transition flex items-center justify-center ${
+                            isSelected
+                              ? "font-bold text-white shadow-sm"
+                              : isPast
+                                ? "font-medium text-slate-300 cursor-not-allowed"
+                                : hasOpenSlots
+                                  ? "font-semibold text-slate-900 bg-blue-50/70 hover:bg-blue-100"
+                                  : isKnownClosed
+                                    ? "font-normal text-slate-400 hover:bg-slate-100"
+                                    : "font-semibold text-slate-700 hover:bg-slate-100"
+                          }`}
+                          style={isSelected ? { backgroundColor: "var(--brand-primary)" } : undefined}
+                        >
+                          {cell.day}
+                          {isToday && !isSelected ? (
+                            <span
+                              className="absolute bottom-1 h-1 w-1 rounded-full"
+                              style={{ backgroundColor: "var(--brand-primary)" }}
+                            />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Timezone Picker */}
+                  <div className="pt-2 border-t border-slate-100">
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                      <Globe className="inline h-3.5 w-3.5 mr-1 -mt-0.5" />
+                      Time Zone
+                    </label>
+                    <select
+                      value={visitorTimezone}
+                      onChange={(e) => {
+                        setCustomTimezone(e.target.value);
+                        setSelectedSlot(null);
+                      }}
+                      className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      {timezoneOptions.map((tz) => (
+                        <option key={tz} value={tz}>
+                          {tz}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Available Time Slots Column */}
+                <div className="md:col-span-5 flex flex-col">
+                  <p className="text-sm font-semibold text-slate-800 mb-3">{selectedDateLabel}</p>
+
+                  {loadingSlots ? (
+                    <div className="space-y-2">
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <div
+                          key={n}
+                          className="h-10 rounded-xl bg-slate-100 animate-pulse"
+                        />
+                      ))}
+                    </div>
+                  ) : slots.length === 0 ? (
+                    <div className="flex-1 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 flex flex-col items-center justify-center text-center">
+                      <p className="text-xs font-semibold text-slate-600">
+                        No open times on this date
+                      </p>
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        Try selecting a highlighted weekday on the calendar.
+                      </p>
+                    </div>
                   ) : (
-                    <input
-                      required={q.required}
-                      value={intakeAnswers[q.id] ?? ""}
-                      onChange={(e) =>
-                        setIntakeAnswers({ ...intakeAnswers, [q.id]: e.target.value })
-                      }
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
+                    <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                      {slots.map((slot) => (
+                        <button
+                          key={slot.startUtc}
+                          type="button"
+                          onClick={() => handleSelectSlot(slot)}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:border-slate-900 hover:bg-slate-50 transition tabular-nums text-center"
+                        >
+                          {slot.labelVisitorTz}
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
-              ))}
+              </div>
+            ) : (
+              <form onSubmit={handleConfirm} className="space-y-4">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">Enter Your Details</h2>
+                    <p className="text-xs text-slate-500">
+                      {selectedDateLabel} · {selectedSlot.labelVisitorTz} ({visitorTimezone})
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSlot(null)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    Change Time
+                  </button>
+                </div>
 
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold text-white shadow-sm hover:opacity-95 disabled:opacity-60 transition"
-                style={{ backgroundColor: "var(--brand-primary)" }}
-              >
-                {submitting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Confirming Appointment...
-                  </>
-                ) : (
-                  "Confirm Appointment"
-                )}
-              </button>
-            </form>
-          )}
+                <div className="grid gap-3.5 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">Your Name *</label>
+                    <input
+                      required
+                      value={visitorName}
+                      onChange={(e) => setVisitorName(e.target.value)}
+                      placeholder="Full name"
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">Email *</label>
+                    <input
+                      type="email"
+                      required
+                      value={visitorEmail}
+                      onChange={(e) => setVisitorEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Phone / WhatsApp (Optional)
+                  </label>
+                  <input
+                    value={visitorPhone}
+                    onChange={(e) => setVisitorPhone(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                {intakeQuestions.map((q) => (
+                  <div key={q.id}>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      {q.label} {q.required ? "*" : ""}
+                    </label>
+                    {q.type === "textarea" ? (
+                      <textarea
+                        rows={3}
+                        required={q.required}
+                        value={intakeAnswers[q.id] ?? ""}
+                        onChange={(e) =>
+                          setIntakeAnswers({ ...intakeAnswers, [q.id]: e.target.value })
+                        }
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    ) : (
+                      <input
+                        required={q.required}
+                        value={intakeAnswers[q.id] ?? ""}
+                        onChange={(e) =>
+                          setIntakeAnswers({ ...intakeAnswers, [q.id]: e.target.value })
+                        }
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    )}
+                  </div>
+                ))}
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold text-white shadow-sm hover:opacity-95 disabled:opacity-60 transition"
+                  style={{ backgroundColor: "var(--brand-primary)" }}
+                >
+                  {submitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Confirming Appointment...
+                    </>
+                  ) : (
+                    "Confirm Appointment"
+                  )}
+                </button>
+              </form>
+            )}
+          </div>
         </div>
-      </div>
 
-      {showPoweredBy ? (
-        <p className="mt-3 text-center text-[11px] text-slate-400">Powered by TWS Calendar</p>
-      ) : null}
+        {showPoweredBy ? (
+          <div className="border-t border-slate-200 bg-slate-50 px-6 py-2.5 flex items-center justify-between text-[11px] text-slate-500">
+            <span>{brandName}</span>
+            <span className="font-medium">
+              Powered by <strong className="font-semibold text-slate-800">TWS Calendar</strong>
+            </span>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

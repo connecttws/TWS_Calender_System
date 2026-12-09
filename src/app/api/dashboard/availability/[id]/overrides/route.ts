@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError, requireApiSession } from "@/lib/api-auth";
+import { invalidateAccountSlotCache } from "@/lib/booking-service";
 import { createOverrideSchema } from "@/lib/customer-validators";
 import { prisma } from "@/lib/db";
 import {
@@ -57,6 +58,8 @@ export async function POST(
       },
     });
 
+    await invalidateAccountSlotCache(schedule.account.id);
+
     return NextResponse.json({ override }, { status: 201 });
   } catch (error) {
     return handleApiError(error);
@@ -91,6 +94,7 @@ export async function DELETE(
     assertCanAccessAccount(session, existing.schedule.account);
 
     await prisma.availabilityOverride.delete({ where: { id: existing.id } });
+    await invalidateAccountSlotCache(existing.schedule.account.id);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

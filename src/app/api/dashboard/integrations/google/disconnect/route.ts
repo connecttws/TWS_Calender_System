@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError, requireApiSession } from "@/lib/api-auth";
 import { recordAuditLog } from "@/lib/audit";
+import { invalidateAccountSlotCache } from "@/lib/booking-service";
 import { prisma } from "@/lib/db";
 import { invalidateGoogleBusyCache } from "@/lib/google-calendar";
 import { ROLE_GROUPS, TenantAuthorizationError } from "@/lib/tenant-scope";
@@ -20,7 +21,10 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    await invalidateGoogleBusyCache(session.accountId);
+    await Promise.all([
+      invalidateGoogleBusyCache(session.accountId),
+      invalidateAccountSlotCache(session.accountId),
+    ]);
     await recordAuditLog({
       actorUserId: session.userId,
       impersonatedBy: session.impersonatedBy,

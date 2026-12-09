@@ -1,7 +1,7 @@
 import { Calendar, Clock, MapPin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { PublicLightTheme } from "@/components/PublicLightTheme";
 import { prisma } from "@/lib/db";
 import { getRequestTenant } from "@/lib/request-tenant";
 
@@ -30,14 +30,11 @@ export default async function PublicAccountProfilePage({
     notFound();
   }
 
-  const showPoweredBy =
-    tenant.scopeType === "PLATFORM" || tenant.whitelabelMode === "POWERED_BY_TWS";
+  const showPoweredBy = true;
 
   return (
-    <div className="min-h-screen bg-slate-50 py-12 px-4 relative">
-      <div className="fixed top-4 right-4">
-        <ThemeToggle />
-      </div>
+    <div className="min-h-screen bg-slate-50 text-slate-900 py-12 px-4 relative" style={{ colorScheme: "light" }}>
+      <PublicLightTheme />
       <div className="max-w-3xl mx-auto space-y-6">
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-xs">
           <div

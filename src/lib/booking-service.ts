@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { cacheDelete, cacheGet, cacheSet } from "@/lib/cache";
 import { generateManageToken } from "@/lib/crypto";
 import type { IntakeQuestion, NotificationPrefs, TimeWindow, WeeklyRules } from "@/lib/customer-validators";
 import { prisma } from "@/lib/db";
@@ -7,13 +8,90 @@ import {
   createGoogleCalendarEvent,
   getGoogleBusyIntervals,
 } from "@/lib/google-calendar";
-import { isValidIanaTimezone } from "@/lib/timezone";
+import { isValidIanaTimezone, normalizeIanaTimezone } from "@/lib/timezone";
 import {
   computeAvailableSlots,
   formatDateInZone,
   type AvailableSlot,
+  type OverrideInput,
 } from "@/lib/slot-engine";
 import type { ResolvedTenantContext } from "@/types/tenant";
+
+const SLOT_RANGE_CACHE_TTL_SEC = 120;
+const EVENT_BUNDLE_CACHE_TTL_SEC = 300;
+const DEFAULT_PRELOAD_DAYS = 45;
+
+export interface PublicEventBundle {
+  account: {
+    id: string;
+    agencyId: string | null;
+    slug: string;
+    name: string;
+    bio: string | null;
+    timezone: string;
+  };
+  eventType: {
+    id: string;
+    slug: string;
+    title: string;
+    description: string | null;
+    durationMinutes: number;
+    bufferBeforeMin: number;
+    bufferAfterMin: number;
+    minNoticeMin: number;
+    maxAdvanceDays: number;
+    dailyLimit: number | null;
+    locationType: string;
+    locationValue: string | null;
+    intakeQuestionsJson: unknown;
+  };
+  schedule: {
+    id: string;
+    timezone: string;
+    weeklyRules: WeeklyRules;
+    overrides: OverrideInput[];
+  } | null;
+}
+
+interface CachedSlotRangePayload {
+  slotsByDate: Record<string, AvailableSlot[]>;
+  hostTimezone: string;
+  minNoticeMin: number;
+}
+
+function addDaysToIso(dateStr: string, deltaDays: number): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+function trimExpiredNoticeSlots(
+  slotsByDate: Record<string, AvailableSlot[]>,
+  minNoticeMin: number
+): Record<string, AvailableSlot[]> {
+  const cutoffMs = Date.now() + minNoticeMin * 60 * 1000;
+  const trimmed: Record<string, AvailableSlot[]> = {};
+  for (const [dateStr, daySlots] of Object.entries(slotsByDate)) {
+    trimmed[dateStr] = daySlots.filter((s) => new Date(s.startUtc).getTime() >= cutoffMs);
+  }
+  return trimmed;
+}
+
+export async function getAccountSlotCacheVersion(accountId: string): Promise<string> {
+  return (await cacheGet<string>(`slots:ver:${accountId}`)) ?? "0";
+}
+
+export async function invalidateAccountSlotCache(accountId: string): Promise<void> {
+  await cacheSet(`slots:ver:${accountId}`, `${Date.now()}`, 86400);
+}
+
+export async function invalidateAccountPublicLookup(
+  agencyId: string | null,
+  slug: string
+): Promise<void> {
+  const agencyKey = agencyId ?? "platform";
+  await cacheDelete(`pub:accid:${agencyKey}:${slug}`);
+}
 
 export const publicCreateBookingSchema = z.object({
   accountSlug: z.string().trim().min(1),
@@ -69,6 +147,13 @@ export async function findPublicAccountAndEvent(
         include: { overrides: true },
         orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
       },
+      eventTypes: {
+        where: { slug: eventSlug, isActive: true },
+        take: 1,
+        include: {
+          schedule: { include: { overrides: true } },
+        },
+      },
     },
   });
 
@@ -76,23 +161,247 @@ export async function findPublicAccountAndEvent(
     return null;
   }
 
-  const eventType = await prisma.eventType.findFirst({
-    where: {
-      accountId: account.id,
-      slug: eventSlug,
-      isActive: true,
-    },
-    include: {
-      schedule: { include: { overrides: true } },
-    },
-  });
-
+  const eventType = account.eventTypes[0] ?? null;
   if (!eventType) {
     return null;
   }
 
   const schedule = eventType.schedule ?? account.availabilitySchedules[0] ?? null;
   return { account, eventType, schedule };
+}
+
+function serializeEventBundle(
+  resolved: NonNullable<Awaited<ReturnType<typeof findPublicAccountAndEvent>>>
+): PublicEventBundle {
+  const { account, eventType, schedule } = resolved;
+  return {
+    account: {
+      id: account.id,
+      agencyId: account.agencyId,
+      slug: account.slug,
+      name: account.name,
+      bio: account.bio,
+      timezone: account.timezone,
+    },
+    eventType: {
+      id: eventType.id,
+      slug: eventType.slug,
+      title: eventType.title,
+      description: eventType.description,
+      durationMinutes: eventType.durationMinutes,
+      bufferBeforeMin: eventType.bufferBeforeMin,
+      bufferAfterMin: eventType.bufferAfterMin,
+      minNoticeMin: eventType.minNoticeMin,
+      maxAdvanceDays: eventType.maxAdvanceDays,
+      dailyLimit: eventType.dailyLimit,
+      locationType: eventType.locationType,
+      locationValue: eventType.locationValue,
+      intakeQuestionsJson: eventType.intakeQuestionsJson,
+    },
+    schedule: schedule
+      ? {
+          id: schedule.id,
+          timezone: schedule.timezone,
+          weeklyRules: (schedule.weeklyRulesJson ?? {}) as WeeklyRules,
+          overrides: schedule.overrides.map((o) => ({
+            dateStr: o.date.toISOString().slice(0, 10),
+            isUnavailable: o.isUnavailable,
+            customWindows: Array.isArray(o.customWindowsJson)
+              ? (o.customWindowsJson as TimeWindow[])
+              : [],
+          })),
+        }
+      : null,
+  };
+}
+
+export async function getCachedPublicEventBundle(
+  tenant: ResolvedTenantContext,
+  accountSlug: string,
+  eventSlug: string
+): Promise<PublicEventBundle | null> {
+  const agencyKey = tenant.agencyId ?? "platform";
+  const accIdKey = `pub:accid:${agencyKey}:${accountSlug}`;
+  const cachedAccountId = await cacheGet<string>(accIdKey);
+
+  if (cachedAccountId) {
+    const ver = await getAccountSlotCacheVersion(cachedAccountId);
+    const bundleKey = `pub:bundle:${cachedAccountId}:${eventSlug}:v${ver}`;
+    const cachedBundle = await cacheGet<PublicEventBundle>(bundleKey);
+    if (cachedBundle) {
+      return cachedBundle;
+    }
+  }
+
+  const resolved = await findPublicAccountAndEvent(tenant, accountSlug, eventSlug);
+  if (!resolved) {
+    return null;
+  }
+
+  const bundle = serializeEventBundle(resolved);
+  const ver = await getAccountSlotCacheVersion(bundle.account.id);
+  const bundleKey = `pub:bundle:${bundle.account.id}:${eventSlug}:v${ver}`;
+
+  await Promise.all([
+    cacheSet(accIdKey, bundle.account.id, EVENT_BUNDLE_CACHE_TTL_SEC),
+    cacheSet(bundleKey, bundle, EVENT_BUNDLE_CACHE_TTL_SEC),
+  ]);
+
+  return bundle;
+}
+
+export async function getAvailableSlotsRange(params: {
+  tenant: ResolvedTenantContext;
+  accountSlug: string;
+  eventSlug: string;
+  startDateStr: string;
+  days: number;
+  visitorTimezone: string;
+  preloadedBundle?: PublicEventBundle | null;
+}): Promise<{
+  slotsByDate: Record<string, AvailableSlot[]>;
+  hostTimezone: string;
+  bundle: PublicEventBundle;
+}> {
+  const safeDays = Math.min(Math.max(Math.trunc(params.days), 1), 60);
+  const visitorTz = normalizeIanaTimezone(params.visitorTimezone);
+  const agencyKey = params.tenant.agencyId ?? "platform";
+
+  let bundle = params.preloadedBundle ?? null;
+  let accountId = bundle?.account.id ?? (await cacheGet<string>(`pub:accid:${agencyKey}:${params.accountSlug}`));
+
+  if (accountId) {
+    const ver = await getAccountSlotCacheVersion(accountId);
+    const rangeKey = `pub:range:${accountId}:${params.eventSlug}:${visitorTz}:${params.startDateStr}:${safeDays}:v${ver}`;
+    const [cachedRange, cachedBundle] = await Promise.all([
+      cacheGet<CachedSlotRangePayload>(rangeKey),
+      bundle ? Promise.resolve(bundle) : cacheGet<PublicEventBundle>(`pub:bundle:${accountId}:${params.eventSlug}:v${ver}`),
+    ]);
+
+    if (cachedRange && cachedBundle) {
+      return {
+        slotsByDate: trimExpiredNoticeSlots(cachedRange.slotsByDate, cachedRange.minNoticeMin),
+        hostTimezone: cachedRange.hostTimezone,
+        bundle: cachedBundle,
+      };
+    }
+  }
+
+  if (!bundle) {
+    bundle = await getCachedPublicEventBundle(params.tenant, params.accountSlug, params.eventSlug);
+  }
+  if (!bundle) {
+    throw new PublicBookingError("Booking page not found.", 404);
+  }
+
+  accountId = bundle.account.id;
+  const hostTimezone = normalizeIanaTimezone(
+    bundle.schedule?.timezone ?? bundle.account.timezone
+  );
+
+  const dateList: string[] = [];
+  for (let i = 0; i < safeDays; i++) {
+    dateList.push(addDaysToIso(params.startDateStr, i));
+  }
+
+  if (!bundle.schedule) {
+    const emptyMap: Record<string, AvailableSlot[]> = {};
+    for (const d of dateList) emptyMap[d] = [];
+    return { slotsByDate: emptyMap, hostTimezone, bundle };
+  }
+
+  const endDateStr = dateList[dateList.length - 1] ?? params.startDateStr;
+  const windowStart = new Date(
+    new Date(`${params.startDateStr}T00:00:00.000Z`).getTime() - 3 * 24 * 60 * 60 * 1000
+  );
+  const windowEnd = new Date(
+    new Date(`${endDateStr}T23:59:59.999Z`).getTime() + 3 * 24 * 60 * 60 * 1000
+  );
+
+  const ver = await getAccountSlotCacheVersion(accountId);
+  const busyKey = `pub:busy:${accountId}:${params.startDateStr}:${safeDays}:v${ver}`;
+
+  interface CachedBusyWindow {
+    bookings: Array<{ startUtc: string; endUtc: string }>;
+    external: Array<{ startUtc: string; endUtc: string }>;
+  }
+
+  let existingBookings: Array<{ startUtc: Date; endUtc: Date }>;
+  let externalBusy: Array<{ startUtc: Date; endUtc: Date }>;
+
+  const cachedBusy = await cacheGet<CachedBusyWindow>(busyKey);
+  if (cachedBusy) {
+    existingBookings = cachedBusy.bookings.map((b) => ({
+      startUtc: new Date(b.startUtc),
+      endUtc: new Date(b.endUtc),
+    }));
+    externalBusy = cachedBusy.external.map((b) => ({
+      startUtc: new Date(b.startUtc),
+      endUtc: new Date(b.endUtc),
+    }));
+  } else {
+    [existingBookings, externalBusy] = await Promise.all([
+      prisma.booking.findMany({
+        where: {
+          accountId,
+          status: { in: ["CONFIRMED", "RESCHEDULED"] },
+          startUtc: { lt: windowEnd },
+          endUtc: { gt: windowStart },
+        },
+        select: { startUtc: true, endUtc: true },
+      }),
+      getGoogleBusyIntervals(accountId, windowStart, windowEnd),
+    ]);
+
+    await cacheSet(
+      busyKey,
+      {
+        bookings: existingBookings.map((b) => ({
+          startUtc: b.startUtc.toISOString(),
+          endUtc: b.endUtc.toISOString(),
+        })),
+        external: externalBusy.map((b) => ({
+          startUtc: b.startUtc.toISOString(),
+          endUtc: b.endUtc.toISOString(),
+        })),
+      },
+      SLOT_RANGE_CACHE_TTL_SEC
+    );
+  }
+
+  const now = new Date();
+  const slotsByDate: Record<string, AvailableSlot[]> = {};
+  for (const dateStr of dateList) {
+    slotsByDate[dateStr] = computeAvailableSlots({
+      targetDateVisitor: dateStr,
+      visitorTimezone: visitorTz,
+      hostTimezone,
+      weeklyRules: bundle.schedule.weeklyRules,
+      overrides: bundle.schedule.overrides,
+      durationMinutes: bundle.eventType.durationMinutes,
+      bufferBeforeMin: bundle.eventType.bufferBeforeMin,
+      bufferAfterMin: bundle.eventType.bufferAfterMin,
+      minNoticeMin: bundle.eventType.minNoticeMin,
+      maxAdvanceDays: bundle.eventType.maxAdvanceDays,
+      dailyLimit: bundle.eventType.dailyLimit,
+      existingBookings,
+      externalBusy,
+      now,
+    });
+  }
+
+  const rangeKey = `pub:range:${accountId}:${params.eventSlug}:${visitorTz}:${params.startDateStr}:${safeDays}:v${ver}`;
+  await cacheSet<CachedSlotRangePayload>(
+    rangeKey,
+    {
+      slotsByDate,
+      hostTimezone,
+      minNoticeMin: bundle.eventType.minNoticeMin,
+    },
+    SLOT_RANGE_CACHE_TTL_SEC
+  );
+
+  return { slotsByDate, hostTimezone, bundle };
 }
 
 export async function getAvailableSlotsForDate(params: {
@@ -102,65 +411,82 @@ export async function getAvailableSlotsForDate(params: {
   dateStr: string;
   visitorTimezone: string;
 }): Promise<{ slots: AvailableSlot[]; hostTimezone: string }> {
-  const resolved = await findPublicAccountAndEvent(
+  const range = await getAvailableSlotsRange({
+    tenant: params.tenant,
+    accountSlug: params.accountSlug,
+    eventSlug: params.eventSlug,
+    startDateStr: params.dateStr,
+    days: 1,
+    visitorTimezone: params.visitorTimezone,
+  });
+  return {
+    slots: range.slotsByDate[params.dateStr] ?? [],
+    hostTimezone: range.hostTimezone,
+  };
+}
+
+export async function getPublicBookingPageData(params: {
+  tenant: ResolvedTenantContext;
+  accountSlug: string;
+  eventSlug: string;
+  requestedTimezone?: string;
+}): Promise<{
+  bundle: PublicEventBundle;
+  slotsByDate: Record<string, AvailableSlot[]>;
+  hostTimezone: string;
+  initialTimezone: string;
+  defaultDateStr: string;
+} | null> {
+  const bundle = await getCachedPublicEventBundle(
     params.tenant,
     params.accountSlug,
     params.eventSlug
   );
-  if (!resolved) {
-    throw new PublicBookingError("Booking page not found.", 404);
-  }
+  if (!bundle) return null;
 
-  const { account, eventType, schedule } = resolved;
-  const hostTimezone = schedule?.timezone ?? account.timezone;
-  if (!schedule) {
-    return { slots: [], hostTimezone };
-  }
+  const hostTimezone = normalizeIanaTimezone(
+    bundle.schedule?.timezone ?? bundle.account.timezone
+  );
+  const initialTimezone = params.requestedTimezone
+    ? normalizeIanaTimezone(params.requestedTimezone, hostTimezone)
+    : hostTimezone;
 
-  // Fetch existing bookings + external Google busy within a +/- 3 day window
-  const targetAnchor = new Date(`${params.dateStr}T12:00:00.000Z`);
-  const windowStart = new Date(targetAnchor.getTime() - 3 * 24 * 60 * 60 * 1000);
-  const windowEnd = new Date(targetAnchor.getTime() + 3 * 24 * 60 * 60 * 1000);
-
-  const [existingBookings, externalBusy] = await Promise.all([
-    prisma.booking.findMany({
-      where: {
-        accountId: account.id,
-        status: { in: ["CONFIRMED", "RESCHEDULED"] },
-        startUtc: { lt: windowEnd },
-        endUtc: { gt: windowStart },
-      },
-      select: { startUtc: true, endUtc: true },
-    }),
-    getGoogleBusyIntervals(account.id, windowStart, windowEnd),
-  ]);
-
-  const weeklyRules = (schedule.weeklyRulesJson ?? {}) as WeeklyRules;
-  const overrides = schedule.overrides.map((o) => ({
-    dateStr: o.date.toISOString().slice(0, 10),
-    isUnavailable: o.isUnavailable,
-    customWindows: Array.isArray(o.customWindowsJson)
-      ? (o.customWindowsJson as TimeWindow[])
-      : [],
-  }));
-
-  const slots = computeAvailableSlots({
-    targetDateVisitor: params.dateStr,
-    visitorTimezone: params.visitorTimezone,
-    hostTimezone,
-    weeklyRules,
-    overrides,
-    durationMinutes: eventType.durationMinutes,
-    bufferBeforeMin: eventType.bufferBeforeMin,
-    bufferAfterMin: eventType.bufferAfterMin,
-    minNoticeMin: eventType.minNoticeMin,
-    maxAdvanceDays: eventType.maxAdvanceDays,
-    dailyLimit: eventType.dailyLimit,
-    existingBookings,
-    externalBusy,
+  const todayInTz = formatDateInZone(new Date(), initialTimezone);
+  const preloadStart = addDaysToIso(todayInTz, -1);
+  const { slotsByDate } = await getAvailableSlotsRange({
+    tenant: params.tenant,
+    accountSlug: params.accountSlug,
+    eventSlug: params.eventSlug,
+    startDateStr: preloadStart,
+    days: DEFAULT_PRELOAD_DAYS,
+    visitorTimezone: initialTimezone,
+    preloadedBundle: bundle,
   });
 
-  return { slots, hostTimezone };
+  // Pick the first date >= today that actually has open slots, else fallback to tomorrow/next weekday
+  let defaultDateStr = "";
+  for (let i = 0; i < DEFAULT_PRELOAD_DAYS; i++) {
+    const candidate = addDaysToIso(todayInTz, i);
+    if ((slotsByDate[candidate]?.length ?? 0) > 0) {
+      defaultDateStr = candidate;
+      break;
+    }
+  }
+  if (!defaultDateStr) {
+    const tomorrow = addDaysToIso(todayInTz, 1);
+    const day = new Date(`${tomorrow}T12:00:00.000Z`).getUTCDay();
+    if (day === 6) defaultDateStr = addDaysToIso(tomorrow, 2);
+    else if (day === 0) defaultDateStr = addDaysToIso(tomorrow, 1);
+    else defaultDateStr = tomorrow;
+  }
+
+  return {
+    bundle,
+    slotsByDate,
+    hostTimezone,
+    initialTimezone,
+    defaultDateStr,
+  };
 }
 
 export async function createConcurrencySafeBooking(
@@ -339,6 +665,8 @@ export async function createConcurrencySafeBooking(
       },
     });
   }
+
+  await invalidateAccountSlotCache(account.id);
 
   return {
     booking: {

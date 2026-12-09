@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAvailableSlotsForDate, PublicBookingError } from "@/lib/booking-service";
+import {
+  getAvailableSlotsForDate,
+  getAvailableSlotsRange,
+  PublicBookingError,
+} from "@/lib/booking-service";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import { isValidIanaTimezone } from "@/lib/timezone";
+import { isValidIanaTimezone, normalizeIanaTimezone } from "@/lib/timezone";
 import { resolveTenantByAgencySlug, resolveTenantByHost } from "@/lib/tenant-resolver";
 
 export async function GET(request: NextRequest) {
@@ -19,7 +23,8 @@ export async function GET(request: NextRequest) {
     const eventSlug = request.nextUrl.searchParams.get("eventSlug")?.trim() ?? "";
     const agencySlug = request.nextUrl.searchParams.get("agencySlug")?.trim() ?? "";
     const dateStr = request.nextUrl.searchParams.get("date")?.trim() ?? "";
-    const visitorTimezone = request.nextUrl.searchParams.get("tz")?.trim() || "Asia/Kolkata";
+    const rawTz = request.nextUrl.searchParams.get("tz")?.trim() || "Asia/Kolkata";
+    const daysParam = request.nextUrl.searchParams.get("days");
 
     if (!accountSlug || !eventSlug || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
       return NextResponse.json(
@@ -27,9 +32,10 @@ export async function GET(request: NextRequest) {
         { status: 400 }
       );
     }
-    if (!isValidIanaTimezone(visitorTimezone)) {
+    if (!isValidIanaTimezone(rawTz)) {
       return NextResponse.json({ error: "Invalid visitor timezone." }, { status: 400 });
     }
+    const visitorTimezone = normalizeIanaTimezone(rawTz);
 
     const host =
       request.headers.get("x-tws-host") ??
@@ -42,6 +48,23 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: "Booking page not found." }, { status: 404 });
       }
       tenant = pathTenant;
+    }
+
+    const parsedDays = daysParam ? Number.parseInt(daysParam, 10) : 0;
+    if (Number.isFinite(parsedDays) && parsedDays > 1) {
+      const range = await getAvailableSlotsRange({
+        tenant,
+        accountSlug,
+        eventSlug,
+        startDateStr: dateStr,
+        days: parsedDays,
+        visitorTimezone,
+      });
+      return NextResponse.json({
+        slots: range.slotsByDate[dateStr] ?? [],
+        slotsByDate: range.slotsByDate,
+        hostTimezone: range.hostTimezone,
+      });
     }
 
     const result = await getAvailableSlotsForDate({

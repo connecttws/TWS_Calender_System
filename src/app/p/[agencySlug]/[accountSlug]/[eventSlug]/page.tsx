@@ -1,8 +1,8 @@
 import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { PublicLightTheme } from "@/components/PublicLightTheme";
 import { BookingWidget } from "@/components/public/BookingWidget";
-import { findPublicAccountAndEvent } from "@/lib/booking-service";
+import { getPublicBookingPageData } from "@/lib/booking-service";
 import type { IntakeQuestion } from "@/lib/customer-validators";
 import { getRequestTenant } from "@/lib/request-tenant";
 import { resolveTenantByAgencySlug } from "@/lib/tenant-resolver";
@@ -12,7 +12,7 @@ export default async function PathAgencyEventBookingPage({
   searchParams,
 }: {
   params: Promise<{ agencySlug: string; accountSlug: string; eventSlug: string }>;
-  searchParams: Promise<{ embed?: string; name?: string; email?: string; phone?: string }>;
+  searchParams: Promise<{ embed?: string; name?: string; email?: string; phone?: string; tz?: string }>;
 }) {
   const [{ agencySlug, accountSlug, eventSlug }, sp, hostTenant] = await Promise.all([
     params,
@@ -25,54 +25,59 @@ export default async function PathAgencyEventBookingPage({
     notFound();
   }
 
-  const resolved = await findPublicAccountAndEvent(tenant, accountSlug, eventSlug);
-  if (!resolved) {
+  const pageData = await getPublicBookingPageData({
+    tenant,
+    accountSlug,
+    eventSlug,
+    requestedTimezone: sp.tz,
+  });
+  if (!pageData) {
     notFound();
   }
 
+  const { bundle, slotsByDate, initialTimezone, defaultDateStr } = pageData;
   const isEmbedded = sp.embed === "inline";
-  const showPoweredBy = tenant.whitelabelMode === "POWERED_BY_TWS";
-  const intakeQuestions = Array.isArray(resolved.eventType.intakeQuestionsJson)
-    ? (resolved.eventType.intakeQuestionsJson as IntakeQuestion[])
+  const intakeQuestions = Array.isArray(bundle.eventType.intakeQuestionsJson)
+    ? (bundle.eventType.intakeQuestionsJson as IntakeQuestion[])
     : [];
 
   const themeVars = {
     "--brand-primary": tenant.branding.primaryColor,
     "--brand-accent": tenant.branding.accentColor,
+    colorScheme: "light",
   } as CSSProperties;
 
   return (
     <div
       className={
         isEmbedded
-          ? "min-h-screen bg-white dark:bg-slate-950 p-1 sm:p-2"
-          : "min-h-screen bg-slate-50 py-10 px-4 relative"
+          ? "min-h-screen bg-white text-slate-900 p-1 sm:p-2"
+          : "min-h-screen bg-slate-50 text-slate-900 py-10 px-4 relative"
       }
       style={themeVars}
     >
-      {!isEmbedded ? (
-        <div className="fixed top-4 right-4 z-20">
-          <ThemeToggle />
-        </div>
-      ) : null}
+      <PublicLightTheme />
       <BookingWidget
         brandName={tenant.branding.brandName}
-        showPoweredBy={showPoweredBy}
+        showPoweredBy={true}
         isEmbedded={isEmbedded}
         agencySlug={agencySlug}
-        accountSlug={resolved.account.slug}
-        accountName={resolved.account.name}
-        accountBio={resolved.account.bio}
-        eventSlug={resolved.eventType.slug}
-        eventTitle={resolved.eventType.title}
-        eventDescription={resolved.eventType.description}
-        durationMinutes={resolved.eventType.durationMinutes}
-        locationType={resolved.eventType.locationType}
-        locationValue={resolved.eventType.locationValue}
+        accountSlug={bundle.account.slug}
+        accountName={bundle.account.name}
+        accountBio={bundle.account.bio}
+        eventSlug={bundle.eventType.slug}
+        eventTitle={bundle.eventType.title}
+        eventDescription={bundle.eventType.description}
+        durationMinutes={bundle.eventType.durationMinutes}
+        locationType={bundle.eventType.locationType}
+        locationValue={bundle.eventType.locationValue}
         intakeQuestions={intakeQuestions}
         initialVisitorName={sp.name ?? ""}
         initialVisitorEmail={sp.email ?? ""}
         initialVisitorPhone={sp.phone ?? ""}
+        initialTimezone={initialTimezone}
+        initialDateStr={defaultDateStr}
+        initialSlotsByDate={slotsByDate}
       />
     </div>
   );

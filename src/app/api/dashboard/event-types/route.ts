@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError, requireApiSession } from "@/lib/api-auth";
 import { recordAuditLog } from "@/lib/audit";
+import { invalidateAccountSlotCache } from "@/lib/booking-service";
 import { createEventTypeSchema } from "@/lib/customer-validators";
 import { prisma } from "@/lib/db";
 import { ROLE_GROUPS, TenantAuthorizationError } from "@/lib/tenant-scope";
@@ -103,6 +104,8 @@ export async function POST(request: NextRequest) {
         isActive: input.isActive,
       },
     });
+
+    await invalidateAccountSlotCache(session.accountId);
 
     await recordAuditLog({
       actorUserId: session.userId,

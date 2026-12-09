@@ -93,8 +93,15 @@ async function getValidAccessToken(connectionId: string): Promise<{
   return { accessToken, externalEmail: conn.externalEmail };
 }
 
+async function getGoogleBusyVersion(accountId: string): Promise<string> {
+  return (await cacheGet<string>(`gcal:ver:${accountId}`)) ?? "0";
+}
+
 export async function invalidateGoogleBusyCache(accountId: string): Promise<void> {
-  await cacheDelete(`gcal:busy:${accountId}`);
+  await Promise.all([
+    cacheSet(`gcal:ver:${accountId}`, `${Date.now()}`, 86400),
+    cacheDelete(`gcal:busy:${accountId}`),
+  ]);
 }
 
 export async function getGoogleBusyIntervals(
@@ -102,7 +109,10 @@ export async function getGoogleBusyIntervals(
   timeMin: Date,
   timeMax: Date
 ): Promise<BusyInterval[]> {
-  const cacheKey = `gcal:busy:${accountId}`;
+  const ver = await getGoogleBusyVersion(accountId);
+  const minDay = timeMin.toISOString().slice(0, 10);
+  const maxDay = timeMax.toISOString().slice(0, 10);
+  const cacheKey = `gcal:busy:${accountId}:${minDay}:${maxDay}:v${ver}`;
   const cached = await cacheGet<Array<{ start: string; end: string }>>(cacheKey);
   if (cached) {
     return cached.map((item) => ({
@@ -114,7 +124,11 @@ export async function getGoogleBusyIntervals(
   const conn = await prisma.calendarConnection.findFirst({
     where: { accountId, provider: "GOOGLE", isPrimary: true },
   });
-  if (!conn) return [];
+  if (!conn) {
+    // Cache empty busy list briefly when Google Calendar is not connected to avoid repeated DB lookups
+    await cacheSet(cacheKey, [], 120);
+    return [];
+  }
 
   try {
     const auth = await getValidAccessToken(conn.id);
@@ -131,6 +145,7 @@ export async function getGoogleBusyIntervals(
         timeMax: timeMax.toISOString(),
         items: [{ id: "primary" }],
       }),
+      signal: AbortSignal.timeout(4000),
     });
 
     if (!res.ok) return [];
@@ -138,7 +153,7 @@ export async function getGoogleBusyIntervals(
       calendars?: { primary?: { busy?: Array<{ start: string; end: string }> } };
     };
     const busyList = json.calendars?.primary?.busy ?? [];
-    await cacheSet(cacheKey, busyList, 30);
+    await cacheSet(cacheKey, busyList, 60);
 
     return busyList.map((b) => ({
       startUtc: new Date(b.start),

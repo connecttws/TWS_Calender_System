@@ -1,16 +1,15 @@
 import { notFound } from "next/navigation";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { PublicLightTheme } from "@/components/PublicLightTheme";
 import { ManageBookingClient } from "@/components/public/ManageBookingClient";
 import { hashManageToken } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
-import { getRequestTenant } from "@/lib/request-tenant";
 
 export default async function ManageBookingPage({
   params,
 }: {
   params: Promise<{ token: string }>;
 }) {
-  const [{ token }, tenant] = await Promise.all([params, getRequestTenant()]);
+  const { token } = await params;
   const tokenHash = hashManageToken(token);
 
   const booking = await prisma.booking.findUnique({
@@ -25,14 +24,11 @@ export default async function ManageBookingPage({
     notFound();
   }
 
-  const showPoweredBy =
-    tenant.scopeType === "PLATFORM" || tenant.whitelabelMode === "POWERED_BY_TWS";
+  const showPoweredBy = true;
 
   return (
-    <div className="min-h-screen bg-slate-50 py-12 px-4 space-y-4 relative">
-      <div className="fixed top-4 right-4">
-        <ThemeToggle />
-      </div>
+    <div className="min-h-screen bg-slate-50 text-slate-900 py-12 px-4 space-y-4 relative" style={{ colorScheme: "light" }}>
+      <PublicLightTheme />
       <ManageBookingClient
         token={token}
         initialBooking={{

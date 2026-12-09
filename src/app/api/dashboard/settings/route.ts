@@ -2,6 +2,10 @@ import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError, requireApiSession } from "@/lib/api-auth";
 import { recordAuditLog } from "@/lib/audit";
+import {
+  invalidateAccountPublicLookup,
+  invalidateAccountSlotCache,
+} from "@/lib/booking-service";
 import { updateAccountSettingsSchema } from "@/lib/customer-validators";
 import { prisma } from "@/lib/db";
 import { ROLE_GROUPS, TenantAuthorizationError } from "@/lib/tenant-scope";
@@ -95,6 +99,11 @@ export async function PATCH(request: NextRequest) {
           : {}),
       },
     });
+
+    await invalidateAccountSlotCache(existing.id);
+    if (input.slug && input.slug !== existing.slug) {
+      await invalidateAccountPublicLookup(existing.agencyId, existing.slug);
+    }
 
     await recordAuditLog({
       actorUserId: session.userId,
