@@ -55,8 +55,8 @@ export function AgencyPlansManager({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name,
-          slug,
+          name: name.trim(),
+          slug: slug.trim().toLowerCase(),
           priceMonthlyCents: Math.max(0, Number(priceInr) || 0) * 100,
           currency,
           limitsJson: {

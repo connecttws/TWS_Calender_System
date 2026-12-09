@@ -48,7 +48,7 @@ export const updateAgencyDomainSchema = z.object({
 
 export const createAgencyCustomerPlanSchema = z.object({
   name: z.string().trim().min(2).max(80),
-  slug: z.string().trim().min(2).max(50).regex(slugRegex, "Slug must be lowercase alphanumeric with hyphens"),
+  slug: z.string().trim().toLowerCase().min(2).max(50).regex(slugRegex, "Slug must be lowercase alphanumeric with hyphens"),
   priceMonthlyCents: z.number().int().min(0),
   currency: z.string().trim().min(3).max(5).default("INR"),
   limitsJson: z
@@ -75,7 +75,7 @@ export const updateAgencyCustomerPlanSchema = z.object({
 
 export const createAgencyCustomerSchema = z.object({
   name: z.string().trim().min(2).max(100),
-  slug: z.string().trim().min(2).max(50).regex(slugRegex, "Slug must be lowercase alphanumeric with hyphens"),
+  slug: z.string().trim().toLowerCase().min(2).max(50).regex(slugRegex, "Slug must be lowercase alphanumeric with hyphens"),
   ownerName: z.string().trim().min(2).max(100),
   ownerEmail: z.string().trim().email(),
   password: z.string().min(8).max(100),

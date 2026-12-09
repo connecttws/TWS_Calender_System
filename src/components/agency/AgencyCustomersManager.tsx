@@ -71,12 +71,12 @@ export function AgencyCustomersManager({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name,
-          slug,
-          ownerName,
-          ownerEmail,
+          name: name.trim(),
+          slug: slug.trim().toLowerCase(),
+          ownerName: ownerName.trim(),
+          ownerEmail: ownerEmail.trim(),
           password,
-          timezone,
+          timezone: timezone.trim(),
           planId: planId || null,
         }),
       });

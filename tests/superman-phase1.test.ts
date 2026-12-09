@@ -49,13 +49,16 @@ test("superman agency, direct customer, and plan zod validators", () => {
 
   const validDirect = createDirectCustomerSchema.safeParse({
     name: "Consultant Vimal",
-    slug: "vimal",
+    slug: " team-with-someone ",
     ownerName: "Vimal Mehta",
     ownerEmail: "vimal@consulting.com",
     password: "StrongPassword123",
     timezone: "Asia/Kolkata",
   });
   assert.equal(validDirect.success, true);
+  if (validDirect.success) {
+    assert.equal(validDirect.data.slug, "team-with-someone");
+  }
 
   const validPlan = createPlanSchema.safeParse({
     name: "Agency Pro",

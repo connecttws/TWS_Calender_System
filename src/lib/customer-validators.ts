@@ -75,7 +75,7 @@ export type IntakeQuestion = z.infer<typeof intakeQuestionSchema>;
 
 export const createEventTypeSchema = z.object({
   title: z.string().trim().min(2).max(100),
-  slug: z.string().trim().min(2).max(60).regex(slugRegex, "Slug must be lowercase alphanumeric with hyphens"),
+  slug: z.string().trim().toLowerCase().min(2).max(60).regex(slugRegex, "Slug must be lowercase alphanumeric with hyphens"),
   description: z.string().trim().max(1000).nullable().optional(),
   scheduleId: z.string().uuid().nullable().optional(),
   durationMinutes: z.number().int().min(5).max(480).default(30),
@@ -115,7 +115,7 @@ export type NotificationPrefs = z.infer<typeof notificationPrefsSchema>;
 
 export const updateAccountSettingsSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
-  slug: z.string().trim().min(2).max(50).regex(slugRegex, "Slug must be lowercase alphanumeric with hyphens").optional(),
+  slug: z.string().trim().toLowerCase().min(2).max(50).regex(slugRegex, "Slug must be lowercase alphanumeric with hyphens").optional(),
   timezone: z.string().trim().min(2).max(60).refine(isValidIanaTimezone, "Invalid timezone").optional(),
   bio: z.string().trim().max(600).nullable().optional(),
   notificationPrefsJson: notificationPrefsSchema.optional(),

@@ -133,8 +133,8 @@ export function EventTypesManager({
     setSubmitting(true);
     try {
       const payload = {
-        title,
-        slug,
+        title: title.trim(),
+        slug: slug.trim().toLowerCase(),
         description: description.trim() || null,
         scheduleId: scheduleId || null,
         durationMinutes: Number(durationMinutes) || 30,

@@ -69,12 +69,12 @@ export function DirectCustomersManager({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name,
-          slug,
-          ownerName,
-          ownerEmail,
+          name: name.trim(),
+          slug: slug.trim().toLowerCase(),
+          ownerName: ownerName.trim(),
+          ownerEmail: ownerEmail.trim(),
           password,
-          timezone,
+          timezone: timezone.trim(),
           planId: planId || null,
         }),
       });
@@ -207,6 +207,7 @@ export function DirectCustomersManager({
                 required
                 value={slug}
                 onChange={(e) => setSlug(e.target.value.toLowerCase())}
+                onBlur={() => setSlug((s) => s.trim().toLowerCase())}
                 placeholder="vimal"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
               />

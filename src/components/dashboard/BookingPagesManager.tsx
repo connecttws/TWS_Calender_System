@@ -51,9 +51,9 @@ export function BookingPagesManager({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name,
-          slug,
-          timezone,
+          name: name.trim(),
+          slug: slug.trim().toLowerCase(),
+          timezone: timezone.trim(),
           bio: bio.trim() || null,
         }),
       });

@@ -4,6 +4,14 @@ import type { WhiteLabelMode } from "@/types/tenant";
 
 export const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+const normalizedSlugSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(2)
+  .max(50)
+  .regex(slugRegex, "Slug must be lowercase alphanumeric with hyphens");
+
 export const commercialRulesSchema = z.object({
   minCustomerMonthlyPriceCents: z.number().int().min(0).default(0),
   maxDiscountPercent: z.number().int().min(0).max(100).default(20),
@@ -27,21 +35,21 @@ export const agencyBrandingSchema = z.object({
 });
 
 export const createAgencySchema = z.object({
-  name: z.string().min(2).max(100),
-  slug: z.string().min(2).max(50).regex(slugRegex, "Slug must be lowercase alphanumeric with hyphens"),
+  name: z.string().trim().min(2).max(100),
+  slug: normalizedSlugSchema,
   whitelabelMode: z.enum(["FULL", "POWERED_BY_TWS"]).default("POWERED_BY_TWS"),
   customDomain: z.string().trim().min(3).max(120).nullable().optional(),
   domainVerified: z.boolean().optional().default(false),
   planId: z.string().uuid().nullable().optional(),
-  adminName: z.string().min(2).max(100),
-  adminEmail: z.string().email(),
+  adminName: z.string().trim().min(2).max(100),
+  adminEmail: z.string().trim().email(),
   adminPassword: z.string().min(8).max(100),
   branding: agencyBrandingSchema.optional(),
   commercialRules: commercialRulesSchema.optional(),
 });
 
 export const updateAgencySchema = z.object({
-  name: z.string().min(2).max(100).optional(),
+  name: z.string().trim().min(2).max(100).optional(),
   status: z.enum(["ACTIVE", "SUSPENDED", "PENDING"]).optional(),
   whitelabelMode: z.enum(["FULL", "POWERED_BY_TWS"]).optional(),
   customDomain: z.string().trim().min(3).max(120).nullable().optional(),
@@ -52,29 +60,29 @@ export const updateAgencySchema = z.object({
 });
 
 export const createDirectCustomerSchema = z.object({
-  name: z.string().min(2).max(100),
-  slug: z.string().min(2).max(50).regex(slugRegex, "Slug must be lowercase alphanumeric with hyphens"),
-  ownerName: z.string().min(2).max(100),
-  ownerEmail: z.string().email(),
+  name: z.string().trim().min(2).max(100),
+  slug: normalizedSlugSchema,
+  ownerName: z.string().trim().min(2).max(100),
+  ownerEmail: z.string().trim().email(),
   password: z.string().min(8).max(100),
-  timezone: z.string().min(2).max(60).default("Asia/Kolkata").refine(isValidIanaTimezone, "Invalid timezone"),
+  timezone: z.string().trim().min(2).max(60).default("Asia/Kolkata").refine(isValidIanaTimezone, "Invalid timezone"),
   planId: z.string().uuid().nullable().optional(),
 });
 
 export const updateDirectCustomerSchema = z.object({
-  name: z.string().min(2).max(100).optional(),
-  timezone: z.string().min(2).max(60).refine(isValidIanaTimezone, "Invalid timezone").optional(),
+  name: z.string().trim().min(2).max(100).optional(),
+  timezone: z.string().trim().min(2).max(60).refine(isValidIanaTimezone, "Invalid timezone").optional(),
   status: z.enum(["ACTIVE", "SUSPENDED", "PENDING"]).optional(),
   planId: z.string().uuid().nullable().optional(),
   subscriptionStatus: z.enum(["ACTIVE", "PAST_DUE", "CANCELLED", "TRIALING"]).optional(),
 });
 
 export const createPlanSchema = z.object({
-  name: z.string().min(2).max(80),
-  slug: z.string().min(2).max(50).regex(slugRegex, "Slug must be lowercase alphanumeric with hyphens"),
+  name: z.string().trim().min(2).max(80),
+  slug: normalizedSlugSchema,
   scope: z.enum(["PLATFORM_AGENCY", "PLATFORM_DIRECT"]),
   priceMonthlyCents: z.number().int().min(0),
-  currency: z.string().min(3).max(5).default("INR"),
+  currency: z.string().trim().min(3).max(5).default("INR"),
   allowsFullWhitelabel: z.boolean().default(false),
   limitsJson: z
     .object({
