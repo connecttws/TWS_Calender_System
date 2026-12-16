@@ -1,6 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { setSessionCookie, verifyPassword } from "@/lib/auth";
+import {
+  checkControlPlaneCalendarAccess,
+  hashPassword,
+  resolveControlPlaneUserForDirectLogin,
+  setSessionCookie,
+  verifyControlPlanePasswordFallback,
+  verifyPassword,
+} from "@/lib/auth";
+import { provisionCalendarFromControlPlane } from "@/lib/control-plane-provisioning";
 import { prisma } from "@/lib/db";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { resolveTenantByHost } from "@/lib/tenant-resolver";
@@ -44,19 +52,63 @@ export async function POST(request: NextRequest) {
 
     const tenant = await resolveTenantByHost(host);
 
-    const user = await prisma.user.findUnique({
+    let user = await prisma.user.findUnique({
       where: { email },
       include: {
-        agency: { select: { status: true } },
-        account: { select: { status: true } },
+        agency: { select: { status: true, externalOrganizationId: true } },
+        account: { select: { status: true, externalOrganizationId: true } },
       },
     });
+
+    if (!user) {
+      // Auto-provision assigned Control Plane users who log in directly via product URL
+      const cpUser = await resolveControlPlaneUserForDirectLogin(email);
+      const validCpPassword = cpUser
+        ? await verifyControlPlanePasswordFallback(email, parsed.data.password)
+        : false;
+      if (cpUser && validCpPassword) {
+        const syncedHash = await hashPassword(parsed.data.password);
+        await provisionCalendarFromControlPlane({
+          organizationId: cpUser.organizationId,
+          organizationName: cpUser.organizationName,
+          organizationSlug: cpUser.organizationSlug,
+          accountType: cpUser.accountType,
+          parentOrganizationId: cpUser.parentOrganizationId || null,
+          isEnabled: true,
+          owner: {
+            authUserId: cpUser.authUserId,
+            email: cpUser.email,
+            name: cpUser.name,
+            role: cpUser.role,
+            isGlobalAdmin: cpUser.isGlobalAdmin,
+            passwordHash: syncedHash,
+          },
+          branding: cpUser.branding,
+        });
+        user = await prisma.user.findUnique({
+          where: { email },
+          include: {
+            agency: { select: { status: true, externalOrganizationId: true } },
+            account: { select: { status: true, externalOrganizationId: true } },
+          },
+        });
+      }
+    }
 
     if (!user || !user.isActive) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
 
-    const validPassword = await verifyPassword(parsed.data.password, user.passwordHash);
+    let validPassword = await verifyPassword(parsed.data.password, user.passwordHash);
+    if (!validPassword) {
+      validPassword = await verifyControlPlanePasswordFallback(email, parsed.data.password);
+      if (validPassword) {
+        const syncedHash = await hashPassword(parsed.data.password);
+        await prisma.user
+          .update({ where: { id: user.id }, data: { passwordHash: syncedHash } })
+          .catch(() => {});
+      }
+    }
     if (!validPassword) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
@@ -76,6 +128,15 @@ export async function POST(request: NextRequest) {
     }
 
     const role = user.role as UserRole;
+    if (role !== "SUPER_ADMIN") {
+      const extOrgId = user.account?.externalOrganizationId || user.agency?.externalOrganizationId;
+      if (extOrgId && !(await checkControlPlaneCalendarAccess(extOrgId))) {
+        return NextResponse.json(
+          { error: "Organization is suspended or Calendar product is unassigned." },
+          { status: 403 }
+        );
+      }
+    }
     assertUserAllowedOnHost({ role, agencyId: user.agencyId }, tenant.agencyId);
 
     const sessionPayload = {

@@ -1,8 +1,9 @@
-import { Calendar, ShieldCheck, Building2, UserCheck } from "lucide-react";
+import { Calendar, ShieldCheck, Building2, UserCheck, ExternalLink } from "lucide-react";
 import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import { SidebarNav } from "@/components/SidebarNav";
 import { SignOutButton } from "@/components/SignOutButton";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { prisma } from "@/lib/db";
 import type { ResolvedTenantContext, SessionPayload } from "@/types/tenant";
 
 export interface NavItem {
@@ -30,7 +31,136 @@ function getRoleBadge(role: SessionPayload["role"]) {
   return { label: "Individual Workspace", Icon: UserCheck };
 }
 
-export function DashboardShell({
+function formatAccountTypeLabel(rawAccountType: string | null | undefined, role: SessionPayload["role"]): string {
+  if (role === "SUPER_ADMIN") return "SUPERMAN CONSOLE";
+  const acct = String(rawAccountType || "").trim().toLowerCase();
+  switch (acct) {
+    case "white_label_agency":
+      return "WHITE-LABEL AGENCY";
+    case "non_white_label_agency":
+      return "NON-WHITE-LABEL AGENCY";
+    case "agency_client":
+      return "CLIENT WORKSPACE";
+    case "internal_tws":
+      return "TWS INTERNAL";
+    case "org_admin":
+      return "ORG ADMIN";
+    case "direct_customer":
+      return "DIRECT CUSTOMER";
+    default:
+      return role === "AGENCY_ADMIN" || role === "AGENCY_STAFF"
+        ? "WHITE-LABEL AGENCY"
+        : "ORG-ADMIN PORTAL";
+  }
+}
+
+async function resolveSessionBranding(session: SessionPayload, tenant: ResolvedTenantContext) {
+  let brandName = tenant.branding.brandName;
+  let logoUrl = tenant.branding.logoUrl;
+  let primaryColor = tenant.branding.primaryColor;
+  let whitelabelMode = tenant.whitelabelMode;
+  let accountType: string | null = null;
+  let externalOrgId: string | null = null;
+
+  try {
+    if (session.agencyId && !session.accountId) {
+      const ag = await prisma.agency.findUnique({
+        where: { id: session.agencyId },
+        select: {
+          name: true,
+          accountType: true,
+          whitelabelMode: true,
+          brandingJson: true,
+          externalOrganizationId: true,
+        },
+      });
+      if (ag) {
+        accountType = ag.accountType;
+        externalOrgId = ag.externalOrganizationId;
+        whitelabelMode = ag.whitelabelMode;
+        const b = (ag.brandingJson && typeof ag.brandingJson === "object"
+          ? (ag.brandingJson as Record<string, unknown>)
+          : {}) as Record<string, unknown>;
+        if (typeof b.brandName === "string" && b.brandName.trim()) {
+          brandName = b.brandName.trim();
+        } else if (tenant.scopeType === "PLATFORM") {
+          brandName = ag.name;
+        }
+        if (typeof b.logoUrl === "string" && b.logoUrl.trim()) logoUrl = b.logoUrl.trim();
+        if (typeof b.primaryColor === "string" && b.primaryColor.trim()) {
+          primaryColor = b.primaryColor.trim();
+        }
+      }
+    } else if (session.accountId) {
+      const acc = await prisma.account.findUnique({
+        where: { id: session.accountId },
+        include: {
+          agency: {
+            select: { name: true, whitelabelMode: true, brandingJson: true },
+          },
+        },
+      });
+      if (acc) {
+        accountType = acc.accountType;
+        externalOrgId = acc.externalOrganizationId;
+        if (acc.agency) {
+          whitelabelMode = acc.agency.whitelabelMode;
+          const b = (acc.agency.brandingJson && typeof acc.agency.brandingJson === "object"
+            ? (acc.agency.brandingJson as Record<string, unknown>)
+            : {}) as Record<string, unknown>;
+          if (typeof b.brandName === "string" && b.brandName.trim()) {
+            brandName = b.brandName.trim();
+          }
+          if (typeof b.logoUrl === "string" && b.logoUrl.trim()) logoUrl = b.logoUrl.trim();
+          if (typeof b.primaryColor === "string" && b.primaryColor.trim()) {
+            primaryColor = b.primaryColor.trim();
+          }
+        } else if (tenant.scopeType === "PLATFORM") {
+          brandName = acc.name;
+        }
+      }
+    }
+
+    // Live 1-DB fallback sync from Control Plane public tables
+    if (externalOrgId) {
+      const cpRows = await prisma.$queryRawUnsafe<
+        Array<{
+          account_type: string | null;
+          brand_name: string | null;
+          logo_url: string | null;
+          whitelabel_mode: string | null;
+          primary_color: string | null;
+        }>
+      >(
+        `SELECT o.account_type::text AS account_type, b.brand_name, b.logo_url, b.whitelabel_mode, b.primary_color
+         FROM public.organizations o
+         LEFT JOIN public.org_brandings b ON b.organization_id = o.id
+         WHERE o.id = $1::uuid LIMIT 1`,
+        externalOrgId
+      ).catch(() => []);
+      const cp = cpRows[0];
+      if (cp) {
+        if (cp.account_type) accountType = cp.account_type;
+        if (cp.brand_name?.trim()) brandName = cp.brand_name.trim();
+        if (!logoUrl && cp.logo_url?.trim()) logoUrl = cp.logo_url.trim();
+        if (cp.primary_color?.trim()) primaryColor = cp.primary_color.trim();
+        if (cp.whitelabel_mode === "FULL") whitelabelMode = "FULL";
+      }
+    }
+  } catch {
+    // Non-fatal fallback to host-resolved branding
+  }
+
+  return {
+    brandName,
+    logoUrl,
+    primaryColor,
+    whitelabelMode,
+    accountTypeLabel: formatAccountTypeLabel(accountType, session.role),
+  };
+}
+
+export async function DashboardShell({
   portalTitle,
   portalSubtitle,
   navItems,
@@ -38,9 +168,13 @@ export function DashboardShell({
   tenant,
   children,
 }: DashboardShellProps) {
-  const { label: roleLabel, Icon: RoleIcon } = getRoleBadge(session.role);
+  const [{ label: roleLabel, Icon: RoleIcon }, brandCtx] = await Promise.all([
+    Promise.resolve(getRoleBadge(session.role)),
+    resolveSessionBranding(session, tenant),
+  ]);
   const showPoweredBy =
-    tenant.scopeType === "PLATFORM" || tenant.whitelabelMode === "POWERED_BY_TWS";
+    brandCtx.whitelabelMode !== "FULL" &&
+    (tenant.scopeType === "PLATFORM" || brandCtx.whitelabelMode === "POWERED_BY_TWS");
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50">
@@ -53,16 +187,29 @@ export function DashboardShell({
           <div>
             <div className="px-5 py-5 border-b border-slate-200 flex items-center gap-3">
               <div
-                className="h-9 w-9 rounded-lg flex items-center justify-center text-white font-bold"
-                style={{ backgroundColor: "var(--brand-primary)" }}
+                className="h-9 w-9 rounded-lg flex items-center justify-center text-white font-bold overflow-hidden shrink-0"
+                style={{ backgroundColor: brandCtx.primaryColor || "var(--brand-primary)" }}
               >
-                <Calendar className="h-5 w-5" />
+                {brandCtx.logoUrl ? (
+                  <img
+                    src={brandCtx.logoUrl}
+                    alt={brandCtx.brandName}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <Calendar className="h-5 w-5" />
+                )}
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-slate-900 truncate">
-                  {tenant.branding.brandName}
+                <p className="text-sm font-bold text-slate-900 truncate">
+                  {brandCtx.brandName}
                 </p>
-                <p className="text-xs text-slate-500 truncate">{portalTitle}</p>
+                <p
+                  className="text-[10px] font-bold tracking-wider uppercase truncate"
+                  style={{ color: brandCtx.primaryColor || "var(--brand-primary)" }}
+                >
+                  {brandCtx.accountTypeLabel}
+                </p>
               </div>
             </div>
 
@@ -70,6 +217,15 @@ export function DashboardShell({
           </div>
 
           <div className="p-4 border-t border-slate-200 space-y-3">
+            {process.env.NEXT_PUBLIC_AGENCY_PORTAL_URL && (showPoweredBy || session.role === "SUPER_ADMIN") ? (
+              <a
+                href={process.env.NEXT_PUBLIC_AGENCY_PORTAL_URL}
+                className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
+              >
+                <span>TWS Agency Portal</span>
+                <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
+              </a>
+            ) : null}
             <div className="rounded-lg bg-slate-50 p-3 border border-slate-200">
               <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
                 <RoleIcon className="h-3.5 w-3.5" />
@@ -91,7 +247,17 @@ export function DashboardShell({
               <p className="text-xs text-slate-500">{portalSubtitle}</p>
             </div>
             <div className="flex items-center gap-3">
-              <span className="hidden sm:inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
+              <span
+                className="hidden sm:inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-bold tracking-wider uppercase border"
+                style={{
+                  color: brandCtx.primaryColor || "var(--brand-primary)",
+                  borderColor: "rgba(148, 163, 184, 0.35)",
+                  backgroundColor: "rgba(37, 99, 235, 0.06)",
+                }}
+              >
+                {brandCtx.accountTypeLabel}
+              </span>
+              <span className="hidden md:inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
                 Host: {tenant.resolvedHost}
               </span>
               <ThemeToggle />

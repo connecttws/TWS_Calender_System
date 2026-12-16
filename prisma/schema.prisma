@@ -132,18 +132,21 @@ model Plan {
 }
 
 model Agency {
-  id                  String         @id @default(uuid()) @db.Uuid
-  name                String
-  slug                String         @unique
-  status              AccountStatus  @default(ACTIVE)
-  whitelabelMode      WhiteLabelMode @default(POWERED_BY_TWS) @map("whitelabel_mode")
-  customDomain        String?        @unique @map("custom_domain")
-  domainVerified      Boolean        @default(false) @map("domain_verified")
-  brandingJson        Json           @default("{}") @map("branding_json")
-  commercialRulesJson Json           @default("{}") @map("commercial_rules_json")
-  planId              String?        @map("plan_id") @db.Uuid
-  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt           DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  id                     String         @id @default(uuid()) @db.Uuid
+  externalOrganizationId String?        @unique @map("external_organization_id") @db.Uuid
+  accountType            String         @default("white_label_agency") @map("account_type")
+  parentAgencyId         String?        @map("parent_agency_id") @db.Uuid
+  name                   String
+  slug                   String         @unique
+  status                 AccountStatus  @default(ACTIVE)
+  whitelabelMode         WhiteLabelMode @default(POWERED_BY_TWS) @map("whitelabel_mode")
+  customDomain           String?        @unique @map("custom_domain")
+  domainVerified         Boolean        @default(false) @map("domain_verified")
+  brandingJson           Json           @default("{}") @map("branding_json")
+  commercialRulesJson    Json           @default("{}") @map("commercial_rules_json")
+  planId                 String?        @map("plan_id") @db.Uuid
+  createdAt              DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt              DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
   plan          Plan?          @relation("AgencySubscriptionPlan", fields: [planId], references: [id])
   customPlans   Plan[]         @relation("AgencyPlans")
@@ -154,23 +157,26 @@ model Agency {
   invoices      BillingInvoice[]
 
   @@index([customDomain])
+  @@index([parentAgencyId])
   @@map("agencies")
 }
 
 model Account {
-  id                    String        @id @default(uuid()) @db.Uuid
-  agencyId              String?       @map("agency_id") @db.Uuid
-  name                  String
-  slug                  String
-  ownerEmail            String        @map("owner_email")
-  timezone              String        @default("Asia/Kolkata")
-  bio                   String?
-  notificationPrefsJson Json          @default("{}") @map("notification_prefs_json")
-  status                AccountStatus @default(ACTIVE)
-  planId                String?       @map("plan_id") @db.Uuid
-  subscriptionStatus    String        @default("ACTIVE") @map("subscription_status")
-  createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt             DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  id                     String        @id @default(uuid()) @db.Uuid
+  externalOrganizationId String?       @unique @map("external_organization_id") @db.Uuid
+  accountType            String        @default("direct_customer") @map("account_type")
+  agencyId               String?       @map("agency_id") @db.Uuid
+  name                   String
+  slug                   String
+  ownerEmail             String        @map("owner_email")
+  timezone               String        @default("Asia/Kolkata")
+  bio                    String?
+  notificationPrefsJson  Json          @default("{}") @map("notification_prefs_json")
+  status                 AccountStatus @default(ACTIVE)
+  planId                 String?       @map("plan_id") @db.Uuid
+  subscriptionStatus     String        @default("ACTIVE") @map("subscription_status")
+  createdAt              DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt              DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
   agency                Agency?                @relation(fields: [agencyId], references: [id], onDelete: Cascade)
   plan                  Plan?                  @relation("AccountSubscriptionPlan", fields: [planId], references: [id])
@@ -189,17 +195,18 @@ model Account {
 }
 
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  email        String   @unique
-  name         String
-  passwordHash String   @map("password_hash")
-  role         RoleType
-  agencyId     String?  @map("agency_id") @db.Uuid
-  accountId    String?  @map("account_id") @db.Uuid
-  isActive     Boolean  @default(true) @map("is_active")
-  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  id                 String    @id @default(uuid()) @db.Uuid
+  externalAuthUserId String?   @map("external_auth_user_id") @db.Uuid
+  email              String    @unique
+  name               String
+  passwordHash       String    @map("password_hash")
+  role               RoleType
+  agencyId           String?   @map("agency_id") @db.Uuid
+  accountId          String?   @map("account_id") @db.Uuid
+  isActive           Boolean   @default(true) @map("is_active")
+  lastLoginAt        DateTime? @map("last_login_at") @db.Timestamptz
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   agency              Agency?              @relation(fields: [agencyId], references: [id], onDelete: Cascade)
   account             Account?             @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -209,6 +216,7 @@ model User {
 
   @@index([agencyId])
   @@index([accountId])
+  @@index([externalAuthUserId])
   @@map("users")
 }
 
