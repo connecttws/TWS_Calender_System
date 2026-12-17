@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
+import { NavigationProgress } from "@/components/NavigationProgress";
 import { getRequestTenant } from "@/lib/request-tenant";
 import "./globals.css";
 
@@ -31,6 +32,7 @@ export default async function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-screen antialiased bg-slate-50 text-slate-900" suppressHydrationWarning>
+        <NavigationProgress />
         {children}
       </body>
     </html>

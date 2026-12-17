@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Power } from "lucide-react";
+import { Loader2, Plus, Power } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { formatMoney } from "@/lib/format";
 
@@ -234,8 +234,9 @@ export function PlansManager({ initialPlans }: { initialPlans: PlanRow[] }) {
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
             >
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {submitting ? "Creating..." : "Create Plan"}
             </button>
           </div>
@@ -289,10 +290,18 @@ export function PlansManager({ initialPlans }: { initialPlans: PlanRow[] }) {
               type="button"
               disabled={busyId === plan.id}
               onClick={() => toggleActive(plan)}
-              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
             >
-              <Power className="h-3.5 w-3.5" />
-              {plan.isActive ? "Disable Plan" : "Enable Plan"}
+              {busyId === plan.id ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Power className="h-3.5 w-3.5" />
+              )}
+              {busyId === plan.id
+                ? "Updating..."
+                : plan.isActive
+                  ? "Disable Plan"
+                  : "Enable Plan"}
             </button>
           </div>
         ))}

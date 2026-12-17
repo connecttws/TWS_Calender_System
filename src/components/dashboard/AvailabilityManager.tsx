@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarOff, CheckCircle2, Plus, Save, Trash2 } from "lucide-react";
+import { CalendarOff, CheckCircle2, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { WEEKDAY_KEYS, type TimeWindow, type WeeklyRules } from "@/lib/customer-validators";
 
@@ -57,6 +57,8 @@ export function AvailabilityManager({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [savingOverride, setSavingOverride] = useState(false);
+  const [deletingOverrideId, setDeletingOverrideId] = useState<string | null>(null);
 
   const selected = schedules.find((s) => s.id === selectedId) ?? schedules[0] ?? null;
 
@@ -146,35 +148,45 @@ export function AvailabilityManager({
     if (!selected || !overrideDate) return;
     setError(null);
     setFeedback(null);
-    const res = await fetch(`/api/dashboard/availability/${selected.id}/overrides`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        date: overrideDate,
-        isUnavailable: overrideUnavailable,
-        customWindowsJson: overrideUnavailable
-          ? []
-          : [{ start: overrideStart, end: overrideEnd }],
-      }),
-    });
-    const data = (await res.json()) as { error?: string };
-    if (!res.ok) {
-      setError(data.error ?? "Failed to add date override");
-      return;
+    setSavingOverride(true);
+    try {
+      const res = await fetch(`/api/dashboard/availability/${selected.id}/overrides`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          date: overrideDate,
+          isUnavailable: overrideUnavailable,
+          customWindowsJson: overrideUnavailable
+            ? []
+            : [{ start: overrideStart, end: overrideEnd }],
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setError(data.error ?? "Failed to add date override");
+        return;
+      }
+      setOverrideDate("");
+      setFeedback("Date override saved.");
+      await refreshList(selected.id);
+    } finally {
+      setSavingOverride(false);
     }
-    setOverrideDate("");
-    setFeedback("Date override saved.");
-    await refreshList(selected.id);
   }
 
   async function handleDeleteOverride(overrideId: string) {
     if (!selected) return;
-    const res = await fetch(
-      `/api/dashboard/availability/${selected.id}/overrides?overrideId=${overrideId}`,
-      { method: "DELETE" }
-    );
-    if (res.ok) {
-      await refreshList(selected.id);
+    setDeletingOverrideId(overrideId);
+    try {
+      const res = await fetch(
+        `/api/dashboard/availability/${selected.id}/overrides?overrideId=${overrideId}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        await refreshList(selected.id);
+      }
+    } finally {
+      setDeletingOverrideId(null);
     }
   }
 
@@ -238,9 +250,10 @@ export function AvailabilityManager({
           <button
             type="submit"
             disabled={saving}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
           >
-            Create
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {saving ? "Creating..." : "Create"}
           </button>
         </form>
       ) : null}
@@ -293,9 +306,9 @@ export function AvailabilityManager({
                   type="button"
                   disabled={saving}
                   onClick={handleSaveSchedule}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-60"
                 >
-                  <Save className="h-3.5 w-3.5" />
+                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                   {saving ? "Saving..." : "Save Hours"}
                 </button>
               </div>
@@ -417,9 +430,11 @@ export function AvailabilityManager({
 
                 <button
                   type="submit"
-                  className="w-full rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white"
+                  disabled={savingOverride}
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60"
                 >
-                  Save Date Override
+                  {savingOverride ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                  {savingOverride ? "Saving Override..." : "Save Date Override"}
                 </button>
               </form>
 
@@ -444,10 +459,15 @@ export function AvailabilityManager({
                       </div>
                       <button
                         type="button"
+                        disabled={deletingOverrideId === ov.id}
                         onClick={() => handleDeleteOverride(ov.id)}
-                        className="text-red-600 hover:text-red-700"
+                        className="text-red-600 hover:text-red-700 disabled:opacity-50"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        {deletingOverrideId === ov.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
                       </button>
                     </div>
                   ))

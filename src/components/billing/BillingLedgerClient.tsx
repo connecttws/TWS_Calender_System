@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Plus, Receipt } from "lucide-react";
+import { CheckCircle2, Loader2, Plus, Receipt } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { formatMoney } from "@/lib/format";
 
@@ -226,8 +226,9 @@ export function BillingLedgerClient({
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
             >
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {submitting ? "Saving..." : "Save Invoice"}
             </button>
           </div>
@@ -297,10 +298,14 @@ export function BillingLedgerClient({
                           type="button"
                           disabled={busyId === inv.id}
                           onClick={() => markStatus(inv.id, "PAID")}
-                          className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
+                          className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60"
                         >
-                          <CheckCircle2 className="h-3 w-3" />
-                          Mark Paid
+                          {busyId === inv.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="h-3 w-3" />
+                          )}
+                          {busyId === inv.id ? "Updating..." : "Mark Paid"}
                         </button>
                       ) : null}
                     </td>

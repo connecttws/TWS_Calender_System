@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { jwtVerify, SignJWT } from "jose";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { cacheDelete, cacheGet, cacheSet } from "@/lib/cache";
 import { prisma } from "@/lib/db";
 import { getJwtSecretBytes } from "@/lib/secrets";
 import { assertRole, getDashboardPathForRole, TenantAuthorizationError } from "@/lib/tenant-scope";
@@ -71,40 +72,55 @@ export async function getCurrentSession(): Promise<SessionPayload | null> {
 
 export async function checkControlPlaneCalendarAccess(externalOrgId?: string | null): Promise<boolean> {
   if (!externalOrgId) return true;
-  try {
-    const probe = await prisma.$queryRawUnsafe<Array<{ has_orgs: boolean }>>(
-      `SELECT to_regclass('public.organizations') IS NOT NULL AS has_orgs`
-    );
-    if (!probe[0]?.has_orgs) return true;
+  const cacheKey = `cp:access:${externalOrgId}`;
+  const cached = await cacheGet<"ok" | "denied">(cacheKey);
+  if (cached) return cached === "ok";
 
-    const orgRows = await prisma.$queryRawUnsafe<Array<{ is_active: boolean; parent_is_active: boolean | null }>>(
-      `SELECT o.is_active, p_org.is_active AS parent_is_active
+  try {
+    const rows = await prisma.$queryRawUnsafe<
+      Array<{
+        is_active: boolean;
+        parent_is_active: boolean | null;
+        is_enabled: boolean | null;
+        expires_at: Date | null;
+      }>
+    >(
+      `SELECT o.is_active,
+              p_org.is_active AS parent_is_active,
+              acc.is_enabled,
+              acc.expires_at
        FROM public.organizations o
        LEFT JOIN public.organizations p_org ON p_org.id = o.parent_organization_id
-       WHERE o.id = $1::uuid LIMIT 1`,
-      externalOrgId
-    );
-    if (orgRows[0] && (!orgRows[0].is_active || orgRows[0].parent_is_active === false)) {
-      return false;
-    }
-
-    const accessRows = await prisma.$queryRawUnsafe<Array<{ is_enabled: boolean; expires_at: Date | null }>>(
-      `SELECT a.is_enabled, a.expires_at
-       FROM public.organization_product_access a
-       JOIN public.products p ON p.id = a.product_id
-       WHERE a.organization_id = $1::uuid
-         AND (LOWER(p.slug) IN ('tws-calendar-system', 'calendar-system', 'tws-calendar') OR LOWER(p.schema_name) IN ('tws_calendar', 'tws-calender'))
+       LEFT JOIN LATERAL (
+         SELECT a.is_enabled, a.expires_at
+         FROM public.organization_product_access a
+         JOIN public.products p ON p.id = a.product_id
+         WHERE a.organization_id = o.id
+           AND (
+             LOWER(p.slug) IN ('tws-calendar-system', 'calendar-system', 'tws-calendar')
+             OR LOWER(p.schema_name) IN ('tws_calendar', 'tws-calender')
+           )
+         LIMIT 1
+       ) acc ON true
+       WHERE o.id = $1::uuid
        LIMIT 1`,
       externalOrgId
     );
-    const row = accessRows[0];
+
+    const row = rows[0];
     if (!row) {
-      // Organization exists in Control Plane (orgRows[0] found) but has no Calendar product access row
-      return orgRows.length === 0;
+      await cacheSet(cacheKey, "ok", 20);
+      return true;
     }
-    if (!row.is_enabled) return false;
-    if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) return false;
-    return true;
+
+    const allowed =
+      row.is_active &&
+      row.parent_is_active !== false &&
+      row.is_enabled === true &&
+      (!row.expires_at || new Date(row.expires_at).getTime() > Date.now());
+
+    await cacheSet(cacheKey, allowed ? "ok" : "denied", 20);
+    return allowed;
   } catch {
     return true;
   }
@@ -308,6 +324,32 @@ export async function verifySupabasePasswordFallback(email: string, password: st
   }
 }
 
+export async function invalidateSessionActiveCaches(params: {
+  agencyId?: string | null;
+  accountId?: string | null;
+  userId?: string | null;
+}): Promise<void> {
+  if (params.userId) {
+    await cacheDelete(`sess:active:${params.userId}`);
+  }
+  if (params.agencyId || params.accountId) {
+    try {
+      const users = await prisma.user.findMany({
+        where: {
+          OR: [
+            ...(params.agencyId ? [{ agencyId: params.agencyId }] : []),
+            ...(params.accountId ? [{ accountId: params.accountId }] : []),
+          ],
+        },
+        select: { id: true },
+      });
+      await Promise.all(users.map((u) => cacheDelete(`sess:active:${u.id}`)));
+    } catch {
+      // Best-effort cache invalidation
+    }
+  }
+}
+
 /**
  * Verifies the user, parent agency, and customer account are still ACTIVE in Postgres
  * so suspended tenants are locked out immediately rather than waiting for JWT expiry.
@@ -324,6 +366,18 @@ export async function assertSessionActiveInDb(session: SessionPayload): Promise<
     return;
   }
 
+  const sessCacheKey = `sess:active:${session.userId}`;
+  const cachedVerdict = await cacheGet<{ ok: boolean; message?: string; status?: number }>(sessCacheKey);
+  if (cachedVerdict) {
+    if (!cachedVerdict.ok) {
+      throw new TenantAuthorizationError(
+        cachedVerdict.message ?? "Session is no longer active.",
+        cachedVerdict.status ?? 401
+      );
+    }
+    return;
+  }
+
   const user = await prisma.user.findUnique({
     where: { id: session.userId },
     select: {
@@ -335,20 +389,30 @@ export async function assertSessionActiveInDb(session: SessionPayload): Promise<
   });
 
   if (!user || !user.isActive) {
+    await cacheSet(sessCacheKey, { ok: false, message: "Account is inactive or removed.", status: 401 }, 15);
     throw new TenantAuthorizationError("Account is inactive or removed.", 401);
   }
   if (user.agency && user.agency.status !== "ACTIVE") {
+    await cacheSet(sessCacheKey, { ok: false, message: "Agency workspace is suspended.", status: 403 }, 15);
     throw new TenantAuthorizationError("Agency workspace is suspended.", 403);
   }
   if (user.account && user.account.status !== "ACTIVE") {
+    await cacheSet(sessCacheKey, { ok: false, message: "Customer account is suspended.", status: 403 }, 15);
     throw new TenantAuthorizationError("Customer account is suspended.", 403);
   }
   if (user.role !== "SUPER_ADMIN") {
     const extOrgId = user.account?.externalOrganizationId || user.agency?.externalOrganizationId;
     if (extOrgId && !(await checkControlPlaneCalendarAccess(extOrgId))) {
+      await cacheSet(
+        sessCacheKey,
+        { ok: false, message: "Organization suspended or Calendar product unassigned.", status: 403 },
+        15
+      );
       throw new TenantAuthorizationError("Organization suspended or Calendar product unassigned.", 403);
     }
   }
+
+  await cacheSet(sessCacheKey, { ok: true }, 15);
 }
 
 export async function setSessionCookie(payload: SessionPayload): Promise<void> {

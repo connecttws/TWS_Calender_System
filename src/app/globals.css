@@ -6,11 +6,24 @@
   --brand-accent: #0f172a;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   background-color: #f8fafc;
   color: #0f172a;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     sans-serif;
+}
+
+button:not(:disabled),
+a[href] {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
 }
 
 html.dark {

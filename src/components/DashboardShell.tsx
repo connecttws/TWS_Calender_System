@@ -1,8 +1,10 @@
 import { Calendar, ShieldCheck, Building2, UserCheck, ExternalLink } from "lucide-react";
+import { DashboardMobileNav } from "@/components/DashboardMobileNav";
 import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import { SidebarNav } from "@/components/SidebarNav";
 import { SignOutButton } from "@/components/SignOutButton";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { cacheGet, cacheSet, getShellBrandingVersion } from "@/lib/cache";
 import { prisma } from "@/lib/db";
 import type { ResolvedTenantContext, SessionPayload } from "@/types/tenant";
 
@@ -55,6 +57,22 @@ function formatAccountTypeLabel(rawAccountType: string | null | undefined, role:
 }
 
 async function resolveSessionBranding(session: SessionPayload, tenant: ResolvedTenantContext) {
+  const scopeKey = session.accountId
+    ? `acc:${session.accountId}`
+    : session.agencyId
+      ? `ag:${session.agencyId}`
+      : "platform";
+  const brandVer = await getShellBrandingVersion(scopeKey);
+  const cacheKey = `shell:brand:${session.role}:${scopeKey}:${tenant.resolvedHost}:v${brandVer}`;
+  const cached = await cacheGet<{
+    brandName: string;
+    logoUrl: string | null;
+    primaryColor: string;
+    whitelabelMode: ResolvedTenantContext["whitelabelMode"];
+    accountTypeLabel: string;
+  }>(cacheKey);
+  if (cached) return cached;
+
   let brandName = tenant.branding.brandName;
   let logoUrl = tenant.branding.logoUrl;
   let primaryColor = tenant.branding.primaryColor;
@@ -151,13 +169,15 @@ async function resolveSessionBranding(session: SessionPayload, tenant: ResolvedT
     // Non-fatal fallback to host-resolved branding
   }
 
-  return {
+  const resolvedBranding = {
     brandName,
     logoUrl,
     primaryColor,
     whitelabelMode,
     accountTypeLabel: formatAccountTypeLabel(accountType, session.role),
   };
+  await cacheSet(cacheKey, resolvedBranding, 45);
+  return resolvedBranding;
 }
 
 export async function DashboardShell({
@@ -183,7 +203,7 @@ export async function DashboardShell({
       ) : null}
 
       <div className="flex-1 flex">
-        <aside className="w-64 shrink-0 border-r border-slate-200 bg-white flex flex-col justify-between">
+        <aside className="hidden lg:flex w-64 shrink-0 border-r border-slate-200 bg-white flex-col justify-between">
           <div>
             <div className="px-5 py-5 border-b border-slate-200 flex items-center gap-3">
               <div
@@ -241,12 +261,24 @@ export async function DashboardShell({
         </aside>
 
         <div className="flex-1 flex flex-col min-w-0">
-          <header className="h-16 border-b border-slate-200 bg-white px-6 flex items-center justify-between">
-            <div>
-              <h1 className="text-base font-semibold text-slate-900">{portalTitle}</h1>
-              <p className="text-xs text-slate-500">{portalSubtitle}</p>
+          <header className="min-h-16 border-b border-slate-200 bg-white px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <DashboardMobileNav
+                brandName={brandCtx.brandName}
+                logoUrl={brandCtx.logoUrl}
+                primaryColor={brandCtx.primaryColor}
+                accountTypeLabel={brandCtx.accountTypeLabel}
+                navItems={navItems}
+                userName={session.name}
+                userEmail={session.email}
+                roleLabel={roleLabel}
+              />
+              <div className="min-w-0">
+                <h1 className="text-base font-semibold text-slate-900 truncate">{portalTitle}</h1>
+                <p className="text-xs text-slate-500 truncate">{portalSubtitle}</p>
+              </div>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               <span
                 className="hidden sm:inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-bold tracking-wider uppercase border"
                 style={{

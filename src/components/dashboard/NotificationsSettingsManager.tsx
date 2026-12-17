@@ -1,8 +1,9 @@
 "use client";
 
-import { Bell, CalendarCheck2, CheckCircle2, Link2, Save, Unlink } from "lucide-react";
+import { Bell, CalendarCheck2, CheckCircle2, Link2, Loader2, Save, Unlink } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { dispatchNavigationStart } from "@/components/NavigationProgress";
 import type { NotificationPrefs } from "@/lib/customer-validators";
 
 export function NotificationsSettingsManager({
@@ -20,6 +21,7 @@ export function NotificationsSettingsManager({
   const router = useRouter();
   const [prefs, setPrefs] = useState<NotificationPrefs>(initialPrefs);
   const [saving, setSaving] = useState(false);
+  const [connectingGoogle, setConnectingGoogle] = useState(false);
   const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -140,9 +142,9 @@ export function NotificationsSettingsManager({
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
           >
-            <Save className="h-4 w-4" />
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {saving ? "Saving..." : "Save Preferences"}
           </button>
         </div>
@@ -156,16 +158,27 @@ export function NotificationsSettingsManager({
           </div>
           <button
             type="button"
+            disabled={connectingGoogle}
             onClick={() => {
+              setConnectingGoogle(true);
+              dispatchNavigationStart();
               window.location.assign(
                 `${window.location.origin}/api/dashboard/integrations/google/connect`
               );
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white"
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
             style={{ backgroundColor: "var(--brand-primary)" }}
           >
-            <Link2 className="h-3.5 w-3.5" />
-            {connections.length > 0 ? "Reconnect Google" : "Connect Google Calendar"}
+            {connectingGoogle ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Link2 className="h-3.5 w-3.5" />
+            )}
+            {connectingGoogle
+              ? "Connecting..."
+              : connections.length > 0
+                ? "Reconnect Google"
+                : "Connect Google Calendar"}
           </button>
         </div>
 
@@ -195,10 +208,14 @@ export function NotificationsSettingsManager({
                   type="button"
                   disabled={disconnectingId === conn.id}
                   onClick={() => handleDisconnect(conn.id)}
-                  className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                  className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-60"
                 >
-                  <Unlink className="h-3 w-3" />
-                  Disconnect
+                  {disconnectingId === conn.id ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Unlink className="h-3 w-3" />
+                  )}
+                  {disconnectingId === conn.id ? "Disconnecting..." : "Disconnect"}
                 </button>
               </li>
             ))}

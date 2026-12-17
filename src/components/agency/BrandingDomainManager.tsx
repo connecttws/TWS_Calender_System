@@ -1,6 +1,6 @@
 "use client";
 
-import { Calendar, CheckCircle2, Globe, Palette, RefreshCw, Save } from "lucide-react";
+import { Calendar, CheckCircle2, Globe, Loader2, Palette, RefreshCw, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
@@ -224,7 +224,11 @@ export function BrandingDomainManager({
               disabled={savingBrand}
               className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
             >
-              <Save className="h-4 w-4" />
+              {savingBrand ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="h-4 w-4" />
+              )}
               {savingBrand ? "Saving..." : "Save Branding"}
             </button>
           </div>
@@ -310,8 +314,9 @@ export function BrandingDomainManager({
             <button
               type="submit"
               disabled={savingDomain}
-              className="flex-1 rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
             >
+              {savingDomain ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {savingDomain ? "Saving..." : "Save Domain"}
             </button>
             <button
@@ -320,7 +325,7 @@ export function BrandingDomainManager({
               onClick={handleVerifyDns}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
-              <RefreshCw className="h-4 w-4" />
+              <RefreshCw className={`h-4 w-4 ${verifyingDns ? "animate-spin" : ""}`} />
               {verifyingDns ? "Checking..." : "Verify DNS"}
             </button>
           </div>

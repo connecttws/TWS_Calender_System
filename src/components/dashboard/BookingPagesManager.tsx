@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Code2, Copy, ExternalLink, Save } from "lucide-react";
+import { CheckCircle2, Code2, Copy, ExternalLink, Loader2, Save } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { buildEmbedSnippets } from "@/lib/customer-validators";
 
@@ -137,9 +137,9 @@ export function BookingPagesManager({
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
           >
-            <Save className="h-4 w-4" />
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {saving ? "Saving..." : "Save Profile"}
           </button>
         </div>

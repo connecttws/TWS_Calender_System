@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowLeft, Eye } from "lucide-react";
+import { ArrowLeft, Eye, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { dispatchNavigationStart } from "@/components/NavigationProgress";
 
 interface ImpersonationBannerProps {
   actingAsEmail: string;
@@ -19,10 +20,13 @@ export function ImpersonationBanner({ actingAsEmail, actingAsRole }: Impersonati
       const res = await fetch("/api/auth/stop-impersonation", { method: "POST" });
       if (res.ok) {
         const data = (await res.json()) as { redirectTo?: string };
+        dispatchNavigationStart();
         router.push(data.redirectTo ?? "/superman");
         router.refresh();
+        return;
       }
-    } finally {
+      setExiting(false);
+    } catch {
       setExiting(false);
     }
   }
@@ -42,7 +46,7 @@ export function ImpersonationBanner({ actingAsEmail, actingAsRole }: Impersonati
         disabled={exiting}
         className="inline-flex items-center gap-1.5 rounded-md bg-slate-950 px-2.5 py-1 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
       >
-        <ArrowLeft className="h-3.5 w-3.5" />
+        {exiting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowLeft className="h-3.5 w-3.5" />}
         {exiting ? "Returning..." : "Return to SuperMan Admin"}
       </button>
     </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, Plus, Power, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { IntakeQuestion } from "@/lib/customer-validators";
 
@@ -446,8 +446,9 @@ export function EventTypesManager({
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
             >
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {submitting ? "Saving..." : editingId ? "Save Changes" : "Create Event Type"}
             </button>
           </div>
@@ -504,18 +505,26 @@ export function EventTypesManager({
                   type="button"
                   disabled={busyId === ev.id}
                   onClick={() => toggleActive(ev)}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                 >
-                  <Power className="h-3.5 w-3.5" />
-                  {ev.isActive ? "Pause" : "Activate"}
+                  {busyId === ev.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Power className="h-3.5 w-3.5" />
+                  )}
+                  {busyId === ev.id ? "Updating..." : ev.isActive ? "Pause" : "Activate"}
                 </button>
                 <button
                   type="button"
                   disabled={busyId === ev.id}
                   onClick={() => deleteEvent(ev.id)}
-                  className="inline-flex items-center justify-center rounded-lg border border-red-200 px-2.5 py-1.5 text-xs text-red-600 hover:bg-red-50"
+                  className="inline-flex items-center justify-center rounded-lg border border-red-200 px-2.5 py-1.5 text-xs text-red-600 hover:bg-red-50 disabled:opacity-60"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  {busyId === ev.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
                 </button>
               </div>
             </div>
