@@ -5,7 +5,7 @@ import { computeBookingMetrics } from "../src/lib/analytics";
 import { verifyBillingWebhookSignature } from "../src/lib/billing";
 import { buildWhiteLabeledNotificationContent, generateIcsContent } from "../src/lib/notifications";
 import { checkRateLimit, clearInMemoryRateLimitsForTest } from "../src/lib/rate-limit";
-import { prefixRedisKey } from "../src/lib/redis";
+import { hasRedisConfigured, isRedisEnabled, prefixRedisKey } from "../src/lib/redis";
 
 test("white-labeled notification templates and .ics generation respect FULL vs POWERED_BY_TWS", () => {
   const baseInput = {
@@ -96,6 +96,26 @@ test("rate limiter enforces threshold within window", async () => {
 test("redis key prefixing isolates calendar keys on shared Upstash", () => {
   assert.equal(prefixRedisKey("tenant:host:abc"), "tws_cal:tenant:host:abc");
   assert.equal(prefixRedisKey("tws_cal:already"), "tws_cal:already");
+
+  const mutableEnv = process.env as Record<string, string | undefined>;
+  const prevPrefix = mutableEnv.REDIS_KEY_PREFIX;
+  const prevEnabled = mutableEnv.REDIS_ENABLED;
+  const prevRedisUrl = mutableEnv.REDIS_URL;
+  try {
+    mutableEnv.REDIS_KEY_PREFIX = "tws_cal:dev";
+    assert.equal(prefixRedisKey("tenant:host:abc"), "tws_cal:dev:tenant:host:abc");
+    mutableEnv.REDIS_URL = "redis://localhost:6379";
+    mutableEnv.REDIS_ENABLED = "false";
+    assert.equal(isRedisEnabled(), false);
+    assert.equal(hasRedisConfigured(), null);
+  } finally {
+    if (prevPrefix === undefined) delete mutableEnv.REDIS_KEY_PREFIX;
+    else mutableEnv.REDIS_KEY_PREFIX = prevPrefix;
+    if (prevEnabled === undefined) delete mutableEnv.REDIS_ENABLED;
+    else mutableEnv.REDIS_ENABLED = prevEnabled;
+    if (prevRedisUrl === undefined) delete mutableEnv.REDIS_URL;
+    else mutableEnv.REDIS_URL = prevRedisUrl;
+  }
 });
 
 test("analytics aggregator computes status breakdown, cancellation rate, and peak hours", () => {
