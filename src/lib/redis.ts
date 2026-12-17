@@ -4,8 +4,14 @@ const DEFAULT_KEY_PREFIX = "tws_cal:";
 
 function getKeyPrefix(): string {
   const configured = process.env.REDIS_KEY_PREFIX?.trim();
-  if (!configured) return DEFAULT_KEY_PREFIX;
-  return configured.endsWith(":") ? configured : `${configured}:`;
+  if (configured) {
+    return configured.endsWith(":") ? configured : `${configured}:`;
+  }
+  const envPrefix = process.env.REDIS_ENV_PREFIX?.trim();
+  if (envPrefix) {
+    return `${DEFAULT_KEY_PREFIX}${envPrefix}:`;
+  }
+  return DEFAULT_KEY_PREFIX;
 }
 
 export function isRedisEnabled(): boolean {
