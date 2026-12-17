@@ -1,4 +1,4 @@
-# TWS Calendar System
+# TWS Calendar System ...
 
 Multi-tenant scheduling, availability, and booking platform built with Next.js, TypeScript, Prisma, PostgreSQL, and Redis.
 
