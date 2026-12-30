@@ -259,11 +259,14 @@ export async function provisionCalendarFromControlPlane(
     };
   }
 
+  const resolvedAccountName =
+    input.branding?.brandName?.trim() || input.organizationName.trim();
+
   const account = existingAccount
     ? await prisma.account.update({
         where: { id: existingAccount.id },
         data: {
-          name: input.organizationName.trim(),
+          name: resolvedAccountName,
           accountType: rawAccountType,
           agencyId: parentAgencyId ?? existingAccount.agencyId,
           ownerEmail: email,
@@ -276,7 +279,7 @@ export async function provisionCalendarFromControlPlane(
           externalOrganizationId: input.organizationId,
           accountType: rawAccountType,
           agencyId: parentAgencyId,
-          name: input.organizationName.trim(),
+          name: resolvedAccountName,
           slug: `${baseSlug}-${input.organizationId.slice(0, 6)}`,
           ownerEmail: email,
           status: isEnabled ? "ACTIVE" : "SUSPENDED",

@@ -10,7 +10,16 @@ export default async function PublicEventBookingPage({
   searchParams,
 }: {
   params: Promise<{ accountSlug: string; eventSlug: string }>;
-  searchParams: Promise<{ embed?: string; name?: string; email?: string; phone?: string; tz?: string }>;
+  searchParams: Promise<{
+    embed?: string;
+    name?: string;
+    email?: string;
+    phone?: string;
+    tz?: string;
+    lead_id?: string;
+    leadId?: string;
+    crm_lead_id?: string;
+  }>;
 }) {
   const [{ accountSlug, eventSlug }, sp, tenant] = await Promise.all([
     params,
@@ -46,6 +55,8 @@ export default async function PublicEventBookingPage({
       <PublicLightTheme />
       <BookingWidget
         brandName={tenant.branding.brandName}
+        logoUrl={tenant.branding.logoUrl}
+        whitelabelMode={tenant.whitelabelMode}
         showPoweredBy={true}
         isEmbedded={isEmbedded}
         accountSlug={bundle.account.slug}
@@ -61,6 +72,7 @@ export default async function PublicEventBookingPage({
         initialVisitorName={sp.name ?? ""}
         initialVisitorEmail={sp.email ?? ""}
         initialVisitorPhone={sp.phone ?? ""}
+        initialExternalLeadId={sp.lead_id ?? sp.leadId ?? sp.crm_lead_id ?? ""}
         initialTimezone={initialTimezone}
         initialDateStr={defaultDateStr}
         initialSlotsByDate={slotsByDate}

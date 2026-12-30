@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { DashboardShell } from "@/components/DashboardShell";
+import { PendingLink } from "@/components/NavigationProgress";
 import { AGENCY_NAV_ITEMS } from "@/lib/agency-nav";
 import { requirePageSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -119,7 +119,7 @@ export default async function AgencyPage() {
       tenant={tenant}
     >
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 tws-card-interactive">
           <p className="text-xs font-medium text-slate-500">Customers (Active / Total)</p>
           <p className="mt-2 text-2xl font-bold text-slate-900">
             {activeCustomers} / {customers.length}
@@ -129,13 +129,13 @@ export default async function AgencyPage() {
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 tws-card-interactive">
           <p className="text-xs font-medium text-slate-500">Customer Bookings</p>
           <p className="mt-2 text-2xl font-bold text-slate-900">{totalBookings}</p>
           <p className="mt-1 text-xs text-slate-500">{activeEventTypes} active booking pages</p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 tws-card-interactive">
           <p className="text-xs font-medium text-slate-500">Reseller Customer MRR</p>
           <p className="mt-2 text-2xl font-bold text-slate-900">{formatMoney(customerMrrCents)}</p>
           <p className="mt-1 text-xs text-slate-500">
@@ -143,7 +143,7 @@ export default async function AgencyPage() {
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 tws-card-interactive">
           <p className="text-xs font-medium text-slate-500">White-Label & Domain</p>
           <p className="mt-2 text-base font-bold text-slate-900">{agencyInfo.whitelabelMode}</p>
           <p className="mt-1 text-xs font-mono text-slate-500 truncate">
@@ -154,7 +154,7 @@ export default async function AgencyPage() {
         </div>
       </div>
 
-      <div className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+      <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex items-center justify-between mb-4">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">Your Customer Workspaces</h2>
@@ -162,12 +162,12 @@ export default async function AgencyPage() {
               Monitor bookings, subscription plans, and active booking pages.
             </p>
           </div>
-          <Link
+          <PendingLink
             href="/agency/customers"
-            className="text-xs font-semibold text-blue-600 hover:underline"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:underline"
           >
-            Manage customers →
-          </Link>
+            <span>Manage customers →</span>
+          </PendingLink>
         </div>
 
         {customers.length === 0 ? (

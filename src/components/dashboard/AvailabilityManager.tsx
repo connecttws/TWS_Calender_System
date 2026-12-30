@@ -2,6 +2,7 @@
 
 import { CalendarOff, CheckCircle2, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { useToast } from "@/components/ui/ToastProvider";
 import { WEEKDAY_KEYS, type TimeWindow, type WeeklyRules } from "@/lib/customer-validators";
 
 const DAY_LABELS: Record<(typeof WEEKDAY_KEYS)[number], string> = {
@@ -45,6 +46,7 @@ export function AvailabilityManager({
 }: {
   initialSchedules: ScheduleRow[];
 }) {
+  const toast = useToast();
   const [schedules, setSchedules] = useState<ScheduleRow[]>(initialSchedules);
   const [selectedId, setSelectedId] = useState<string>(initialSchedules[0]?.id ?? "");
   const [showCreate, setShowCreate] = useState(false);
@@ -133,10 +135,13 @@ export function AvailabilityManager({
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setError(data.error ?? "Failed to save schedule");
+        const msg = data.error ?? "Failed to save schedule";
+        setError(msg);
+        toast.error(msg);
         return;
       }
       setFeedback("Weekly hours saved.");
+      toast.success("Weekly hours saved.");
       await refreshList(selected.id);
     } finally {
       setSaving(false);
@@ -278,7 +283,7 @@ export function AvailabilityManager({
           </div>
 
           <div className="grid gap-6 lg:grid-cols-3">
-            <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+            <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <input
@@ -384,7 +389,7 @@ export function AvailabilityManager({
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs">
               <div className="flex items-center gap-2">
                 <CalendarOff className="h-4 w-4 text-slate-700" />
                 <h3 className="text-sm font-semibold text-slate-900">Date Overrides & Holidays</h3>
