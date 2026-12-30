@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { DashboardShell } from "@/components/DashboardShell";
+import { PendingLink } from "@/components/NavigationProgress";
 import { requirePageSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { formatMoney } from "@/lib/format";
@@ -132,7 +132,7 @@ export default async function SuperManPage() {
       ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 tws-card-interactive">
           <p className="text-xs font-medium text-slate-500">Agencies (Active / Total)</p>
           <p className="mt-2 text-2xl font-bold text-slate-900">
             {kpis.activeAgencies} / {kpis.totalAgencies}
@@ -142,7 +142,7 @@ export default async function SuperManPage() {
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 tws-card-interactive">
           <p className="text-xs font-medium text-slate-500">Direct Customers</p>
           <p className="mt-2 text-2xl font-bold text-slate-900">
             {kpis.activeDirectCustomers} / {kpis.totalDirectCustomers}
@@ -150,13 +150,13 @@ export default async function SuperManPage() {
           <p className="mt-1 text-xs text-slate-500">B2B accounts under TWS</p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 tws-card-interactive">
           <p className="text-xs font-medium text-slate-500">Total Users & Bookings</p>
           <p className="mt-2 text-2xl font-bold text-slate-900">{kpis.totalUsers}</p>
           <p className="mt-1 text-xs text-slate-500">{kpis.totalBookings} total bookings</p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 tws-card-interactive">
           <p className="text-xs font-medium text-slate-500">Estimated Monthly MRR</p>
           <p className="mt-2 text-2xl font-bold text-slate-900">{formatMoney(totalMrrCents)}</p>
           <p className="mt-1 text-xs text-slate-500">
@@ -166,18 +166,18 @@ export default async function SuperManPage() {
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-5">
+        <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">White-Label Agencies</h2>
               <p className="text-xs text-slate-500">Recent reseller workspaces & usage</p>
             </div>
-            <Link
+            <PendingLink
               href="/superman/agencies"
-              className="text-xs font-semibold text-blue-600 hover:underline"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:underline"
             >
-              Manage all →
-            </Link>
+              <span>Manage all →</span>
+            </PendingLink>
           </div>
 
           {agencies.length === 0 ? (
@@ -223,18 +223,18 @@ export default async function SuperManPage() {
           )}
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Recent Audit Trail</h2>
               <p className="text-xs text-slate-500">Platform & impersonation events</p>
             </div>
-            <Link
+            <PendingLink
               href="/superman/audit-logs"
-              className="text-xs font-semibold text-blue-600 hover:underline"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:underline"
             >
-              View all →
-            </Link>
+              <span>View all →</span>
+            </PendingLink>
           </div>
 
           {recentLogs.length === 0 ? (

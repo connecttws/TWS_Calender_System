@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
+import { NavigationProgress } from "@/components/NavigationProgress";
+import { ToastProvider } from "@/components/ui/ToastProvider";
 import { getRequestTenant } from "@/lib/request-tenant";
 import "./globals.css";
 
@@ -10,6 +12,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: `${tenant.branding.brandName} — Scheduling Platform`,
     description: "Multi-tenant white-label appointment scheduling SaaS",
+    icons: tenant.branding.faviconUrl ? { icon: tenant.branding.faviconUrl } : undefined,
   };
 }
 
@@ -31,7 +34,10 @@ export default async function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-screen antialiased bg-slate-50 text-slate-900" suppressHydrationWarning>
-        {children}
+        <ToastProvider>
+          <NavigationProgress />
+          {children}
+        </ToastProvider>
       </body>
     </html>
   );

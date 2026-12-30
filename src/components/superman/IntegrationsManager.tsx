@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Plug, Save } from "lucide-react";
+import { CheckCircle2, Loader2, Plug, Save } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 export interface IntegrationItem {
@@ -194,7 +194,11 @@ export function IntegrationsManager({
                 disabled={savingProvider === item.provider}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
               >
-                <Save className="h-3.5 w-3.5" />
+                {savingProvider === item.provider ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
                 {savingProvider === item.provider ? "Saving..." : "Save Configuration"}
               </button>
             </div>

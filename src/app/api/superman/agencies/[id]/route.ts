@@ -2,7 +2,8 @@ import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError, requireApiSession } from "@/lib/api-auth";
 import { recordAuditLog } from "@/lib/audit";
-import { cacheDelete } from "@/lib/cache";
+import { invalidateSessionActiveCaches } from "@/lib/auth";
+import { cacheDelete, invalidateShellBrandingCache } from "@/lib/cache";
 import { prisma } from "@/lib/db";
 import {
   updateAgencySchema,
@@ -107,6 +108,8 @@ export async function PATCH(
       cacheDelete(`tenant:host:${existing.slug}.localhost`),
       existing.customDomain ? cacheDelete(`tenant:host:${existing.customDomain}`) : Promise.resolve(),
       updated.customDomain ? cacheDelete(`tenant:host:${updated.customDomain}`) : Promise.resolve(),
+      invalidateShellBrandingCache(`ag:${updated.id}`),
+      input.status ? invalidateSessionActiveCaches({ agencyId: updated.id }) : Promise.resolve(),
     ]);
 
     await recordAuditLog({

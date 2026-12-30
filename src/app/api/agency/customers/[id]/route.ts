@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError, requireApiSession } from "@/lib/api-auth";
 import { recordAuditLog } from "@/lib/audit";
+import { invalidateSessionActiveCaches } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { updateAgencyCustomerSchema } from "@/lib/agency-validators";
 import {
@@ -64,6 +65,10 @@ export async function PATCH(
         ...(input.subscriptionStatus ? { subscriptionStatus: input.subscriptionStatus } : {}),
       },
     });
+
+    if (input.status) {
+      await invalidateSessionActiveCaches({ accountId: updated.id });
+    }
 
     await recordAuditLog({
       actorUserId: session.userId,

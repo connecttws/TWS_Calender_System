@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { DashboardShell } from "@/components/DashboardShell";
+import { PendingLink } from "@/components/NavigationProgress";
 import { requirePageSession } from "@/lib/auth";
 import { CUSTOMER_NAV_ITEMS } from "@/lib/customer-nav";
 import { prisma } from "@/lib/db";
@@ -92,25 +92,25 @@ export default async function CustomerDashboardPage() {
       tenant={tenant}
     >
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 tws-card-interactive">
           <p className="text-xs font-medium text-slate-500">Active Event Types</p>
           <p className="mt-2 text-2xl font-bold text-slate-900">{stats.activeEventTypes}</p>
           <p className="mt-1 text-xs text-slate-500">Slug: /{accountSlug}</p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 tws-card-interactive">
           <p className="text-xs font-medium text-slate-500">Upcoming Bookings</p>
           <p className="mt-2 text-2xl font-bold text-slate-900">{stats.upcomingCount}</p>
           <p className="mt-1 text-xs text-slate-500">Timezone: {accountTimezone}</p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 tws-card-interactive">
           <p className="text-xs font-medium text-slate-500">Availability Schedules</p>
           <p className="mt-2 text-2xl font-bold text-slate-900">{stats.scheduleCount}</p>
           <p className="mt-1 text-xs text-slate-500">Weekly rules & overrides</p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 tws-card-interactive">
           <p className="text-xs font-medium text-slate-500">Google Calendar</p>
           <p className="mt-2 text-lg font-bold text-slate-900">
             {stats.calendarConnected ? "Connected" : "Ready (Phase 4)"}
@@ -120,18 +120,18 @@ export default async function CustomerDashboardPage() {
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-5">
+        <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Upcoming Appointments</h2>
               <p className="text-xs text-slate-500">Next scheduled visitor sessions</p>
             </div>
-            <Link
+            <PendingLink
               href="/dashboard/bookings"
-              className="text-xs font-semibold text-blue-600 hover:underline"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:underline"
             >
-              Manage all →
-            </Link>
+              <span>Manage all →</span>
+            </PendingLink>
           </div>
 
           {upcomingBookings.length === 0 ? (
@@ -162,30 +162,36 @@ export default async function CustomerDashboardPage() {
           )}
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3 shadow-xs">
           <h2 className="text-sm font-semibold text-slate-900">Quick Setup Actions</h2>
-          <div className="space-y-2 text-sm">
-            <Link
+          <div className="space-y-2.5 text-sm">
+            <PendingLink
               href="/dashboard/event-types"
-              className="block rounded-lg border border-slate-200 p-3 hover:bg-slate-50"
+              className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 hover:bg-slate-50 tws-card-interactive"
             >
-              <p className="font-semibold text-slate-900">1. Configure Event Types</p>
-              <p className="text-xs text-slate-500">Durations, buffers, intake questions</p>
-            </Link>
-            <Link
+              <div>
+                <p className="font-semibold text-slate-900">1. Configure Event Types</p>
+                <p className="text-xs text-slate-500">Durations, buffers, intake questions</p>
+              </div>
+            </PendingLink>
+            <PendingLink
               href="/dashboard/availability"
-              className="block rounded-lg border border-slate-200 p-3 hover:bg-slate-50"
+              className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 hover:bg-slate-50 tws-card-interactive"
             >
-              <p className="font-semibold text-slate-900">2. Set Weekly Availability</p>
-              <p className="text-xs text-slate-500">Working hours & holiday overrides</p>
-            </Link>
-            <Link
+              <div>
+                <p className="font-semibold text-slate-900">2. Set Weekly Availability</p>
+                <p className="text-xs text-slate-500">Working hours & holiday overrides</p>
+              </div>
+            </PendingLink>
+            <PendingLink
               href="/dashboard/booking-pages"
-              className="block rounded-lg border border-slate-200 p-3 hover:bg-slate-50"
+              className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 hover:bg-slate-50 tws-card-interactive"
             >
-              <p className="font-semibold text-slate-900">3. Grab Booking Link & Embed</p>
-              <p className="text-xs text-slate-500">Inline iframe, popup, floating button</p>
-            </Link>
+              <div>
+                <p className="font-semibold text-slate-900">3. Grab Booking Link & Embed</p>
+                <p className="text-xs text-slate-500">Inline iframe, popup, floating button</p>
+              </div>
+            </PendingLink>
           </div>
         </div>
       </div>

@@ -1,8 +1,9 @@
 import { Calendar, Clock, MapPin } from "lucide-react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
+import { PendingLink } from "@/components/NavigationProgress";
 import { PublicLightTheme } from "@/components/PublicLightTheme";
+import { TwsLogo } from "@/components/TwsLogo";
 import { PoweredByBadge } from "@/components/public/PoweredByBadge";
 import { prisma } from "@/lib/db";
 import { getRequestTenant } from "@/lib/request-tenant";
@@ -42,6 +43,7 @@ export default async function PathAgencyAccountProfilePage({
   }
 
   const showPoweredBy = true;
+  const showTwsLogo = !tenant.branding.logoUrl && tenant.whitelabelMode !== "FULL";
   const themeVars = {
     "--brand-primary": tenant.branding.primaryColor,
     "--brand-accent": tenant.branding.accentColor,
@@ -49,16 +51,34 @@ export default async function PathAgencyAccountProfilePage({
   } as CSSProperties;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 py-12 px-4 relative" style={themeVars}>
+    <div
+      className="min-h-screen bg-slate-50 text-slate-900 py-12 px-4 relative overflow-hidden"
+      style={themeVars}
+    >
+      <div
+        className="pointer-events-none absolute -top-28 left-1/2 -translate-x-1/2 h-80 w-[34rem] rounded-full opacity-15 blur-3xl"
+        style={{ backgroundColor: "var(--brand-primary)" }}
+      />
       <PublicLightTheme />
-      <div className="max-w-3xl mx-auto space-y-6">
-        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-xs">
-          <div
-            className="mx-auto h-12 w-12 rounded-xl flex items-center justify-center text-white mb-3"
-            style={{ backgroundColor: "var(--brand-primary)" }}
-          >
-            <Calendar className="h-6 w-6" />
-          </div>
+      <div className="max-w-3xl mx-auto space-y-6 relative z-10">
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center tws-elevated-card">
+          {tenant.branding.logoUrl ? (
+            <TwsLogo
+              logoUrl={tenant.branding.logoUrl}
+              brandName={tenant.branding.brandName}
+              size="md"
+              className="mx-auto mb-3"
+            />
+          ) : showTwsLogo ? (
+            <TwsLogo brandName={tenant.branding.brandName} size="md" className="mx-auto mb-3" />
+          ) : (
+            <div
+              className="mx-auto h-12 w-12 rounded-xl flex items-center justify-center text-white mb-3 shadow-xs"
+              style={{ backgroundColor: "var(--brand-primary)" }}
+            >
+              <Calendar className="h-6 w-6" />
+            </div>
+          )}
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
             {tenant.branding.brandName}
           </p>
@@ -79,10 +99,10 @@ export default async function PathAgencyAccountProfilePage({
             </div>
           ) : (
             account.eventTypes.map((ev) => (
-              <Link
+              <PendingLink
                 key={ev.id}
                 href={`/p/${agencySlug}/${account.slug}/${ev.slug}`}
-                className="group rounded-xl border border-slate-200 bg-white p-5 hover:border-slate-400 transition shadow-xs flex flex-col justify-between"
+                className="group rounded-2xl border border-slate-200 bg-white p-5 hover:border-slate-300 tws-card-interactive flex flex-col justify-between"
               >
                 <div>
                   <h2 className="text-base font-bold text-slate-900 group-hover:underline">
@@ -102,7 +122,7 @@ export default async function PathAgencyAccountProfilePage({
                     {ev.locationType.replace("_", " ")}
                   </span>
                 </div>
-              </Link>
+              </PendingLink>
             ))
           )}
         </div>

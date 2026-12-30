@@ -187,6 +187,7 @@ model Account {
   bookings              Booking[]
   auditLogs             AuditLog[]
   invoices              BillingInvoice[]
+  crmTokens             CalendarCrmToken[]
 
   @@unique([agencyId, slug])
   @@index([agencyId])
@@ -297,6 +298,7 @@ model EventType {
   account  Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
   schedule AvailabilitySchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
   bookings Booking[]
+  crmTokens CalendarCrmToken[]
 
   @@unique([accountId, slug])
   @@index([accountId])
@@ -311,6 +313,7 @@ model Booking {
   visitorName       String        @map("visitor_name")
   visitorEmail      String        @map("visitor_email")
   visitorPhone      String?       @map("visitor_phone")
+  externalLeadId    String?       @map("external_lead_id")
   visitorTimezone   String        @map("visitor_timezone")
   intakeAnswersJson Json          @default("{}") @map("intake_answers_json")
   startUtc          DateTime      @map("start_utc") @db.Timestamptz
@@ -330,7 +333,30 @@ model Booking {
 
   @@index([accountId, startUtc, endUtc])
   @@index([agencyId, startUtc])
+  @@index([accountId, visitorEmail])
+  @@index([accountId, visitorPhone])
+  @@index([accountId, externalLeadId])
   @@map("bookings")
+}
+
+model CalendarCrmToken {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  eventTypeId String?   @map("event_type_id") @db.Uuid
+  name        String    @default("CRM Integration")
+  tokenPrefix String    @map("token_prefix")
+  tokenHash   String    @unique @map("token_hash")
+  isActive    Boolean   @default(true) @map("is_active")
+  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz
+
+  account   Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  eventType EventType? @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, isActive])
+  @@index([eventTypeId, isActive])
+  @@map("calendar_crm_tokens")
 }
 
 model NotificationJob {

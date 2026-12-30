@@ -1,8 +1,9 @@
 "use client";
 
-import { Eye, Plus, Power } from "lucide-react";
+import { Eye, Loader2, Plus, Power } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { dispatchNavigationStart } from "@/components/NavigationProgress";
 import { formatMoney } from "@/lib/format";
 
 export interface DirectCustomerRow {
@@ -42,6 +43,7 @@ export function DirectCustomersManager({
   const [showCreate, setShowCreate] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [impersonatingId, setImpersonatingId] = useState<string | null>(null);
 
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -138,7 +140,7 @@ export function DirectCustomersManager({
   }
 
   async function handleImpersonate(accountId: string) {
-    setBusyId(accountId);
+    setImpersonatingId(accountId);
     setError(null);
     try {
       const res = await fetch("/api/superman/impersonate", {
@@ -149,12 +151,15 @@ export function DirectCustomersManager({
       const data = (await res.json()) as { error?: string; redirectTo?: string };
       if (!res.ok) {
         setError(data.error ?? "Unable to impersonate customer");
+        setImpersonatingId(null);
         return;
       }
+      dispatchNavigationStart();
       router.push(data.redirectTo ?? "/dashboard");
       router.refresh();
-    } finally {
-      setBusyId(null);
+    } catch {
+      setError("Network error while switching workspace.");
+      setImpersonatingId(null);
     }
   }
 
@@ -282,9 +287,16 @@ export function DirectCustomersManager({
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
             >
-              {submitting ? "Creating..." : "Create Customer"}
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Creating...
+                </>
+              ) : (
+                "Create Customer"
+              )}
             </button>
           </div>
         </form>
@@ -351,21 +363,33 @@ export function DirectCustomersManager({
                   <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
                     <button
                       type="button"
-                      disabled={busyId === acc.id}
+                      disabled={busyId === acc.id || impersonatingId === acc.id}
                       onClick={() => toggleStatus(acc)}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                     >
-                      <Power className="h-3 w-3" />
-                      {acc.status === "ACTIVE" ? "Suspend" : "Activate"}
+                      {busyId === acc.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Power className="h-3 w-3" />
+                      )}
+                      {busyId === acc.id
+                        ? "Updating..."
+                        : acc.status === "ACTIVE"
+                          ? "Suspend"
+                          : "Activate"}
                     </button>
                     <button
                       type="button"
-                      disabled={busyId === acc.id}
+                      disabled={busyId === acc.id || impersonatingId === acc.id}
                       onClick={() => handleImpersonate(acc.id)}
-                      className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
+                      className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60"
                     >
-                      <Eye className="h-3 w-3" />
-                      View As
+                      {impersonatingId === acc.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Eye className="h-3 w-3" />
+                      )}
+                      {impersonatingId === acc.id ? "Opening..." : "View As"}
                     </button>
                   </td>
                 </tr>

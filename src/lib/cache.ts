@@ -53,3 +53,11 @@ export async function cacheDelete(key: string): Promise<void> {
   }
   memoryStore.delete(key);
 }
+
+export async function getShellBrandingVersion(scopeKey: string): Promise<string> {
+  return (await cacheGet<string>(`shell:brand:ver:${scopeKey}`)) ?? "0";
+}
+
+export async function invalidateShellBrandingCache(scopeKey: string): Promise<void> {
+  await cacheSet(`shell:brand:ver:${scopeKey}`, `${Date.now()}`, 86400);
+}
