@@ -1,8 +1,10 @@
 "use client";
 
-import { Calendar, CheckCircle2, Globe, Palette, RefreshCw, Save } from "lucide-react";
+import { Calendar, CheckCircle2, Globe, Loader2, Palette, RefreshCw, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { TwsLogo } from "@/components/TwsLogo";
+import { useToast } from "@/components/ui/ToastProvider";
 
 interface BrandingDomainProps {
   agencySlug: string;
@@ -30,6 +32,7 @@ export function BrandingDomainManager({
   platformRootDomain,
 }: BrandingDomainProps) {
   const router = useRouter();
+  const toast = useToast();
   const [branding, setBranding] = useState(initialBranding);
   const [customDomain, setCustomDomain] = useState(initialCustomDomain);
   const [domainVerified, setDomainVerified] = useState(initialDomainVerified);
@@ -56,10 +59,13 @@ export function BrandingDomainManager({
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setError(data.error ?? "Failed to update branding");
+        const msg = data.error ?? "Failed to update branding";
+        setError(msg);
+        toast.error(msg);
         return;
       }
       setFeedback("White-label branding updated.");
+      toast.success("White-label branding updated.");
       router.refresh();
     } finally {
       setSavingBrand(false);
@@ -134,7 +140,7 @@ export function BrandingDomainManager({
       <div className="grid gap-6 lg:grid-cols-3">
         <form
           onSubmit={handleSaveBranding}
-          className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-5 space-y-4"
+          className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs"
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -224,28 +230,38 @@ export function BrandingDomainManager({
               disabled={savingBrand}
               className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
             >
-              <Save className="h-4 w-4" />
+              {savingBrand ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="h-4 w-4" />
+              )}
               {savingBrand ? "Saving..." : "Save Branding"}
             </button>
           </div>
         </form>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs">
           <h3 className="text-sm font-semibold text-slate-900">Live White-Label Preview</h3>
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3 shadow-2xs">
             <div className="flex items-center gap-2.5">
-              <div
-                className="h-9 w-9 rounded-lg flex items-center justify-center text-white"
-                style={{ backgroundColor: branding.primaryColor }}
-              >
-                <Calendar className="h-5 w-5" />
-              </div>
+              {branding.logoUrl ? (
+                <TwsLogo logoUrl={branding.logoUrl} brandName={branding.brandName} size="sm" />
+              ) : whitelabelMode === "POWERED_BY_TWS" ? (
+                <TwsLogo brandName={branding.brandName} size="sm" />
+              ) : (
+                <div
+                  className="h-9 w-9 rounded-lg flex items-center justify-center text-white"
+                  style={{ backgroundColor: branding.primaryColor }}
+                >
+                  <Calendar className="h-5 w-5" />
+                </div>
+              )}
               <div>
                 <p className="text-sm font-bold text-slate-900">{branding.brandName}</p>
                 <p className="text-xs text-slate-500">{branding.supportEmail}</p>
               </div>
             </div>
-            <div className="rounded-lg bg-white p-3 border border-slate-200 space-y-2">
+            <div className="rounded-lg bg-white p-3 border border-slate-200 space-y-2 shadow-2xs">
               <p className="text-xs font-semibold text-slate-800">30 Min Discovery Call</p>
               <button
                 type="button"
@@ -256,7 +272,10 @@ export function BrandingDomainManager({
               </button>
             </div>
             {whitelabelMode === "POWERED_BY_TWS" ? (
-              <p className="text-[11px] text-center text-slate-400">Powered by TWS Calendar</p>
+              <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
+                <span>Powered by</span>
+                <TwsLogo size="xs" />
+              </div>
             ) : (
               <p className="text-[11px] text-center text-emerald-600 font-medium">
                 Full White-Label (TWS attribution hidden)
@@ -268,7 +287,7 @@ export function BrandingDomainManager({
 
       <form
         onSubmit={handleSaveDomain}
-        className="rounded-xl border border-slate-200 bg-white p-5 space-y-4"
+        className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs"
       >
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
@@ -310,8 +329,9 @@ export function BrandingDomainManager({
             <button
               type="submit"
               disabled={savingDomain}
-              className="flex-1 rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
             >
+              {savingDomain ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {savingDomain ? "Saving..." : "Save Domain"}
             </button>
             <button
@@ -320,7 +340,7 @@ export function BrandingDomainManager({
               onClick={handleVerifyDns}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
-              <RefreshCw className="h-4 w-4" />
+              <RefreshCw className={`h-4 w-4 ${verifyingDns ? "animate-spin" : ""}`} />
               {verifyingDns ? "Checking..." : "Verify DNS"}
             </button>
           </div>

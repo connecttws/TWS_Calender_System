@@ -1,8 +1,9 @@
 "use client";
 
-import { Eye, Plus, Power, Shield } from "lucide-react";
+import { Eye, Loader2, Plus, Power, Shield } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { dispatchNavigationStart } from "@/components/NavigationProgress";
 import { formatMoney } from "@/lib/format";
 
 export interface AgencyRow {
@@ -51,6 +52,7 @@ export function AgenciesManager({
   const [editingAgency, setEditingAgency] = useState<AgencyRow | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [impersonatingId, setImpersonatingId] = useState<string | null>(null);
 
   // Create form state
   const [name, setName] = useState("");
@@ -169,7 +171,7 @@ export function AgenciesManager({
   }
 
   async function handleImpersonate(agencyId: string) {
-    setBusyId(agencyId);
+    setImpersonatingId(agencyId);
     setError(null);
     try {
       const res = await fetch("/api/superman/impersonate", {
@@ -180,12 +182,15 @@ export function AgenciesManager({
       const data = (await res.json()) as { error?: string; redirectTo?: string };
       if (!res.ok) {
         setError(data.error ?? "Unable to impersonate agency");
+        setImpersonatingId(null);
         return;
       }
+      dispatchNavigationStart();
       router.push(data.redirectTo ?? "/agency");
       router.refresh();
-    } finally {
-      setBusyId(null);
+    } catch {
+      setError("Network error while switching workspace.");
+      setImpersonatingId(null);
     }
   }
 
@@ -356,9 +361,16 @@ export function AgenciesManager({
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
             >
-              {submitting ? "Creating..." : "Create Agency"}
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Creating...
+                </>
+              ) : (
+                "Create Agency"
+              )}
             </button>
           </div>
         </form>
@@ -493,9 +505,16 @@ export function AgenciesManager({
             <button
               type="submit"
               disabled={busyId === editingAgency.id}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
             >
-              Save Changes
+              {busyId === editingAgency.id ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Saving...
+                </>
+              ) : (
+                "Save Changes"
+              )}
             </button>
           </div>
         </form>
@@ -583,21 +602,33 @@ export function AgenciesManager({
                     </button>
                     <button
                       type="button"
-                      disabled={busyId === agency.id}
+                      disabled={busyId === agency.id || impersonatingId === agency.id}
                       onClick={() => toggleStatus(agency)}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                     >
-                      <Power className="h-3 w-3" />
-                      {agency.status === "ACTIVE" ? "Suspend" : "Activate"}
+                      {busyId === agency.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Power className="h-3 w-3" />
+                      )}
+                      {busyId === agency.id
+                        ? "Updating..."
+                        : agency.status === "ACTIVE"
+                          ? "Suspend"
+                          : "Activate"}
                     </button>
                     <button
                       type="button"
-                      disabled={busyId === agency.id}
+                      disabled={busyId === agency.id || impersonatingId === agency.id}
                       onClick={() => handleImpersonate(agency.id)}
-                      className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
+                      className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60"
                     >
-                      <Eye className="h-3 w-3" />
-                      View As
+                      {impersonatingId === agency.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Eye className="h-3 w-3" />
+                      )}
+                      {impersonatingId === agency.id ? "Opening..." : "View As"}
                     </button>
                   </td>
                 </tr>

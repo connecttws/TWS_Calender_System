@@ -12,8 +12,9 @@ import {
   MapPin,
   Video,
 } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { PendingLink } from "@/components/NavigationProgress";
+import { TwsLogo } from "@/components/TwsLogo";
 import { PoweredByBadge } from "@/components/public/PoweredByBadge";
 import type { IntakeQuestion } from "@/lib/customer-validators";
 
@@ -38,6 +39,8 @@ export interface SlotOption {
 
 interface BookingWidgetProps {
   brandName: string;
+  logoUrl?: string | null;
+  whitelabelMode?: "FULL" | "POWERED_BY_TWS";
   showPoweredBy?: boolean;
   isEmbedded: boolean;
   agencySlug?: string;
@@ -54,6 +57,7 @@ interface BookingWidgetProps {
   initialVisitorName?: string;
   initialVisitorEmail?: string;
   initialVisitorPhone?: string;
+  initialExternalLeadId?: string;
   initialTimezone?: string;
   initialDateStr?: string;
   initialSlotsByDate?: Record<string, SlotOption[]>;
@@ -107,6 +111,8 @@ function getFallbackBookingDate(): string {
 
 export function BookingWidget({
   brandName,
+  logoUrl,
+  whitelabelMode = "POWERED_BY_TWS",
   showPoweredBy = true,
   isEmbedded,
   agencySlug,
@@ -123,6 +129,7 @@ export function BookingWidget({
   initialVisitorName = "",
   initialVisitorEmail = "",
   initialVisitorPhone = "",
+  initialExternalLeadId = "",
   initialTimezone = "Asia/Kolkata",
   initialDateStr,
   initialSlotsByDate,
@@ -174,6 +181,9 @@ export function BookingWidget({
   const [visitorName, setVisitorName] = useState(initialVisitorName);
   const [visitorEmail, setVisitorEmail] = useState(initialVisitorEmail);
   const [visitorPhone, setVisitorPhone] = useState(initialVisitorPhone);
+  const [externalLeadId, setExternalLeadId] = useState<string | null>(
+    initialExternalLeadId.trim() || null
+  );
   const [intakeAnswers, setIntakeAnswers] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -183,6 +193,60 @@ export function BookingWidget({
     meetingUrl: string | null;
     managePath: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    function applyContextParams(sp: URLSearchParams) {
+      const lid = sp.get("lead_id") || sp.get("leadId") || sp.get("crm_lead_id");
+      const qEmail = sp.get("email") || sp.get("visitor_email") || sp.get("respondent_email");
+      const qPhone =
+        sp.get("phone") ||
+        sp.get("whatsapp") ||
+        sp.get("mobile") ||
+        sp.get("visitor_phone") ||
+        sp.get("respondent_phone");
+      const qName =
+        sp.get("name") ||
+        sp.get("full_name") ||
+        sp.get("visitor_name") ||
+        sp.get("respondent_name");
+
+      if (lid?.trim()) setExternalLeadId((prev) => prev ?? lid.trim().slice(0, 128));
+      if (qName?.trim()) setVisitorName((prev) => prev || qName.trim().slice(0, 100));
+      if (qEmail?.trim()) setVisitorEmail((prev) => prev || qEmail.trim().slice(0, 320));
+      if (qPhone?.trim()) setVisitorPhone((prev) => prev || qPhone.trim().slice(0, 30));
+    }
+
+    applyContextParams(new URLSearchParams(window.location.search));
+
+    if (document.referrer) {
+      try {
+        const refUrl = new URL(document.referrer);
+        if (refUrl.search) applyContextParams(refUrl.searchParams);
+      } catch {
+        // Ignore invalid referrer URL
+      }
+    }
+
+    function handleMessage(event: MessageEvent) {
+      const payload = event.data;
+      if (!payload || typeof payload !== "object") return;
+      const msg = payload as Record<string, unknown>;
+      if (msg.type !== "TWS_FORM_CONTEXT" && msg.type !== "TWS_CALENDAR_CONTEXT") return;
+      const sp = new URLSearchParams();
+      if (typeof msg.leadId === "string") sp.set("leadId", msg.leadId);
+      if (typeof msg.lead_id === "string") sp.set("lead_id", msg.lead_id);
+      if (typeof msg.name === "string") sp.set("name", msg.name);
+      if (typeof msg.email === "string") sp.set("email", msg.email);
+      if (typeof msg.phone === "string") sp.set("phone", msg.phone);
+      if (typeof msg.whatsapp === "string") sp.set("whatsapp", msg.whatsapp);
+      applyContextParams(sp);
+    }
+
+    window.addEventListener("message", handleMessage);
+    return () => window.removeEventListener("message", handleMessage);
+  }, []);
 
   const tzSlotMap = slotsByTzAndDate[visitorTimezone];
   const hasSelectedDateCached = Boolean(
@@ -401,6 +465,7 @@ export function BookingWidget({
           visitorName,
           visitorEmail,
           visitorPhone: visitorPhone.trim() || undefined,
+          ...(externalLeadId ? { externalLeadId } : {}),
           visitorTimezone,
           intakeAnswers,
         }),
@@ -450,6 +515,7 @@ export function BookingWidget({
           endUtc: data.booking?.endUtc,
           meetingUrl: data.booking?.meetingUrl ?? null,
           managePath,
+          externalLeadId,
         },
       });
     } finally {
@@ -465,10 +531,10 @@ export function BookingWidget({
     return (
       <div
         ref={rootRef}
-        className="max-w-lg mx-auto rounded-2xl border border-slate-200 bg-white text-slate-900 overflow-hidden shadow-xs"
+        className="max-w-lg mx-auto rounded-2xl border border-slate-200 bg-white text-slate-900 overflow-hidden tws-elevated-card"
       >
         <div className="p-8 text-center space-y-4">
-          <div className="mx-auto h-14 w-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
+          <div className="mx-auto h-14 w-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shadow-xs">
             <CheckCircle2 className="h-8 w-8" />
           </div>
           <h2 className="text-xl font-bold text-slate-900">Appointment Confirmed!</h2>
@@ -494,18 +560,20 @@ export function BookingWidget({
             ) : null}
           </div>
           <div className="pt-2">
-            <Link
+            <PendingLink
               href={confirmed.managePath}
-              className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs transition"
             >
-              Need to Reschedule or Cancel?
-            </Link>
+              <span>Need to Reschedule or Cancel?</span>
+            </PendingLink>
           </div>
         </div>
         {showPoweredBy ? <PoweredByBadge /> : null}
       </div>
     );
   }
+
+  const useTwsDefaultLogo = !logoUrl && whitelabelMode !== "FULL";
 
   return (
     <div
@@ -515,21 +583,27 @@ export function BookingWidget({
       <div
         className={
           isEmbedded
-            ? "bg-white rounded-2xl border border-slate-100 overflow-hidden"
-            : "rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden"
+            ? "bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden"
+            : "rounded-2xl border border-slate-200/90 bg-white tws-elevated-card overflow-hidden"
         }
       >
         <div className="grid lg:grid-cols-12">
           {/* Left Sidebar: Host & Event Summary */}
-          <div className="lg:col-span-4 bg-slate-50 border-b lg:border-b-0 lg:border-r border-slate-200 p-6 sm:p-7 flex flex-col justify-between gap-6">
+          <div className="lg:col-span-4 bg-slate-50/90 border-b lg:border-b-0 lg:border-r border-slate-200 p-6 sm:p-7 flex flex-col justify-between gap-6">
             <div className="space-y-4">
               <div className="flex items-center gap-2.5">
-                <div
-                  className="h-9 w-9 rounded-xl flex items-center justify-center text-white shadow-xs shrink-0"
-                  style={{ backgroundColor: "var(--brand-primary)" }}
-                >
-                  <Calendar className="h-4 w-4" />
-                </div>
+                {logoUrl ? (
+                  <TwsLogo logoUrl={logoUrl} brandName={brandName} size="sm" />
+                ) : useTwsDefaultLogo ? (
+                  <TwsLogo brandName={brandName} size="sm" />
+                ) : (
+                  <div
+                    className="h-9 w-9 rounded-xl flex items-center justify-center text-white shadow-xs shrink-0"
+                    style={{ backgroundColor: "var(--brand-primary)" }}
+                  >
+                    <Calendar className="h-4 w-4" />
+                  </div>
+                )}
                 <span className="text-xs font-semibold tracking-wide uppercase text-slate-500">
                   {brandName}
                 </span>
@@ -694,7 +768,7 @@ export function BookingWidget({
                       {[1, 2, 3, 4, 5].map((n) => (
                         <div
                           key={n}
-                          className="h-10 rounded-xl bg-slate-100 animate-pulse"
+                          className="h-10 rounded-xl tws-skeleton"
                         />
                       ))}
                     </div>
@@ -714,7 +788,7 @@ export function BookingWidget({
                           key={slot.startUtc}
                           type="button"
                           onClick={() => handleSelectSlot(slot)}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:border-slate-900 hover:bg-slate-50 transition tabular-nums text-center"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:border-slate-900 hover:bg-slate-50 shadow-2xs hover:shadow-xs transition-all tabular-nums text-center"
                         >
                           {slot.labelVisitorTz}
                         </button>

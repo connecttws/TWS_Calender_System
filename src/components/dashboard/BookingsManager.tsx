@@ -1,7 +1,8 @@
 "use client";
 
-import { CalendarClock, Check, Download, Search, XCircle } from "lucide-react";
-import { useState } from "react";
+import { CalendarClock, Check, Download, Loader2, Search, XCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useToast } from "@/components/ui/ToastProvider";
 
 export interface BookingRow {
   id: string;
@@ -30,6 +31,7 @@ export interface BookingRow {
 type TabType = "upcoming" | "past" | "cancelled" | "all";
 
 export function BookingsManager({ initialBookings }: { initialBookings: BookingRow[] }) {
+  const toast = useToast();
   const [bookings, setBookings] = useState<BookingRow[]>(initialBookings);
   const [tab, setTab] = useState<TabType>("upcoming");
   const [query, setQuery] = useState("");
@@ -37,15 +39,42 @@ export function BookingsManager({ initialBookings }: { initialBookings: BookingR
   const [rescheduleIso, setRescheduleIso] = useState("");
   const [cancelReason, setCancelReason] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<"CANCEL" | "RESCHEDULE" | "COMPLETE" | null>(null);
+  const [loadingList, setLoadingList] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const searchTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      if (searchTimerRef.current) window.clearTimeout(searchTimerRef.current);
+    };
+  }, []);
 
   async function loadBookings(nextTab = tab, nextQuery = query) {
-    const params = new URLSearchParams({ tab: nextTab });
-    if (nextQuery.trim()) params.set("q", nextQuery.trim());
-    const res = await fetch(`/api/dashboard/bookings?${params.toString()}`);
-    if (res.ok) {
-      const data = (await res.json()) as { bookings: BookingRow[] };
-      setBookings(data.bookings);
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setLoadingList(true);
+    try {
+      const params = new URLSearchParams({ tab: nextTab });
+      if (nextQuery.trim()) params.set("q", nextQuery.trim());
+      const res = await fetch(`/api/dashboard/bookings?${params.toString()}`, {
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { bookings: BookingRow[] };
+        setBookings(data.bookings);
+      }
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") {
+        setError("Unable to load bookings right now.");
+      }
+    } finally {
+      if (abortRef.current === controller) {
+        setLoadingList(false);
+      }
     }
   }
 
@@ -55,6 +84,7 @@ export function BookingsManager({ initialBookings }: { initialBookings: BookingR
     extra?: { cancelReason?: string; newStartUtc?: string }
   ) {
     setBusyId(id);
+    setBusyAction(action);
     setError(null);
     try {
       const res = await fetch(`/api/dashboard/bookings/${id}`, {
@@ -64,15 +94,25 @@ export function BookingsManager({ initialBookings }: { initialBookings: BookingR
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setError(data.error ?? "Unable to update booking");
+        const msg = data.error ?? "Unable to update booking";
+        setError(msg);
+        toast.error(msg);
         return;
       }
+      toast.success(
+        action === "CANCEL"
+          ? "Booking cancelled."
+          : action === "RESCHEDULE"
+            ? "Booking rescheduled."
+            : "Booking marked completed."
+      );
       setSelected(null);
       setCancelReason("");
       setRescheduleIso("");
       await loadBookings(tab, query);
     } finally {
       setBusyId(null);
+      setBusyAction(null);
     }
   }
 
@@ -107,11 +147,17 @@ export function BookingsManager({ initialBookings }: { initialBookings: BookingR
               onChange={(e) => {
                 const v = e.target.value;
                 setQuery(v);
-                void loadBookings(tab, v);
+                if (searchTimerRef.current) window.clearTimeout(searchTimerRef.current);
+                searchTimerRef.current = window.setTimeout(() => {
+                  void loadBookings(tab, v);
+                }, 250);
               }}
               placeholder="Search visitor name or email..."
-              className="rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-1.5 text-sm w-60"
+              className="rounded-lg border border-slate-300 bg-white pl-8 pr-8 py-1.5 text-sm w-60"
             />
+            {loadingList ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400 absolute right-2.5 top-2.5" />
+            ) : null}
           </div>
           <a
             href={`/api/dashboard/bookings?tab=${tab}&format=csv`}
@@ -230,8 +276,14 @@ export function BookingsManager({ initialBookings }: { initialBookings: BookingR
                 }
                 className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
               >
-                <CalendarClock className="h-3.5 w-3.5" />
-                Reschedule
+                {busyId === selected.id && busyAction === "RESCHEDULE" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <CalendarClock className="h-3.5 w-3.5" />
+                )}
+                {busyId === selected.id && busyAction === "RESCHEDULE"
+                  ? "Saving..."
+                  : "Reschedule"}
               </button>
             </div>
 
@@ -251,15 +303,23 @@ export function BookingsManager({ initialBookings }: { initialBookings: BookingR
                 onClick={() => handleAction(selected.id, "CANCEL", { cancelReason })}
                 className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-red-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
               >
-                <XCircle className="h-3.5 w-3.5" />
-                Cancel
+                {busyId === selected.id && busyAction === "CANCEL" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <XCircle className="h-3.5 w-3.5" />
+                )}
+                {busyId === selected.id && busyAction === "CANCEL" ? "Cancelling..." : "Cancel"}
               </button>
             </div>
           </div>
         </div>
       ) : null}
 
-      <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
+      <div
+        className={`rounded-2xl border border-slate-200 bg-white shadow-xs overflow-x-auto transition-opacity ${
+          loadingList ? "opacity-60" : "opacity-100"
+        }`}
+      >
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-500">
             <tr>
@@ -319,10 +379,14 @@ export function BookingsManager({ initialBookings }: { initialBookings: BookingR
                         type="button"
                         disabled={busyId === b.id}
                         onClick={() => handleAction(b.id, "COMPLETE")}
-                        className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
+                        className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60"
                       >
-                        <Check className="h-3 w-3" />
-                        Complete
+                        {busyId === b.id && busyAction === "COMPLETE" ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Check className="h-3 w-3" />
+                        )}
+                        {busyId === b.id && busyAction === "COMPLETE" ? "Saving..." : "Complete"}
                       </button>
                     ) : null}
                   </td>

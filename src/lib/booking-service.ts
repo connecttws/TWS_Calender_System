@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { cacheDelete, cacheGet, cacheSet } from "@/lib/cache";
+import { ensureCalendarCrmIntegrationSchema } from "@/lib/crm-tokens";
 import { generateManageToken } from "@/lib/crypto";
 import type { IntakeQuestion, NotificationPrefs, TimeWindow, WeeklyRules } from "@/lib/customer-validators";
 import { prisma } from "@/lib/db";
@@ -101,6 +102,7 @@ export const publicCreateBookingSchema = z.object({
   visitorName: z.string().trim().min(2).max(100),
   visitorEmail: z.string().trim().email(),
   visitorPhone: z.string().trim().max(30).optional(),
+  externalLeadId: z.string().trim().max(128).optional().nullable(),
   visitorTimezone: z
     .string()
     .trim()
@@ -493,6 +495,7 @@ export async function createConcurrencySafeBooking(
   tenant: ResolvedTenantContext,
   input: z.infer<typeof publicCreateBookingSchema>
 ) {
+  await ensureCalendarCrmIntegrationSchema();
   const resolved = await findPublicAccountAndEvent(tenant, input.accountSlug, input.eventSlug);
   if (!resolved) {
     throw new PublicBookingError("Booking page not found.", 404);
@@ -582,6 +585,7 @@ export async function createConcurrencySafeBooking(
         visitorName: input.visitorName,
         visitorEmail: input.visitorEmail.toLowerCase(),
         visitorPhone: input.visitorPhone?.trim() || null,
+        externalLeadId: input.externalLeadId?.trim() || null,
         visitorTimezone: input.visitorTimezone,
         intakeAnswersJson: input.intakeAnswers as Prisma.InputJsonValue,
         startUtc: startDate,

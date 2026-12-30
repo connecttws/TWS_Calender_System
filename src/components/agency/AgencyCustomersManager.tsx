@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Power } from "lucide-react";
+import { Loader2, Plus, Power } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { formatMoney } from "@/lib/format";
@@ -266,9 +266,16 @@ export function AgencyCustomersManager({
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
             >
-              {submitting ? "Creating..." : "Create Customer"}
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Creating...
+                </>
+              ) : (
+                "Create Customer"
+              )}
             </button>
           </div>
         </form>
@@ -355,10 +362,18 @@ export function AgencyCustomersManager({
                       type="button"
                       disabled={busyId === acc.id}
                       onClick={() => toggleStatus(acc)}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                     >
-                      <Power className="h-3 w-3" />
-                      {acc.status === "ACTIVE" ? "Suspend" : "Activate"}
+                      {busyId === acc.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Power className="h-3 w-3" />
+                      )}
+                      {busyId === acc.id
+                        ? "Updating..."
+                        : acc.status === "ACTIVE"
+                          ? "Suspend"
+                          : "Activate"}
                     </button>
                   </td>
                 </tr>
