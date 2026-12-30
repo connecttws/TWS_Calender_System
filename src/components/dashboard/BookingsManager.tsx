@@ -2,6 +2,7 @@
 
 import { CalendarClock, Check, Download, Loader2, Search, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useToast } from "@/components/ui/ToastProvider";
 
 export interface BookingRow {
   id: string;
@@ -30,6 +31,7 @@ export interface BookingRow {
 type TabType = "upcoming" | "past" | "cancelled" | "all";
 
 export function BookingsManager({ initialBookings }: { initialBookings: BookingRow[] }) {
+  const toast = useToast();
   const [bookings, setBookings] = useState<BookingRow[]>(initialBookings);
   const [tab, setTab] = useState<TabType>("upcoming");
   const [query, setQuery] = useState("");
@@ -92,9 +94,18 @@ export function BookingsManager({ initialBookings }: { initialBookings: BookingR
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setError(data.error ?? "Unable to update booking");
+        const msg = data.error ?? "Unable to update booking";
+        setError(msg);
+        toast.error(msg);
         return;
       }
+      toast.success(
+        action === "CANCEL"
+          ? "Booking cancelled."
+          : action === "RESCHEDULE"
+            ? "Booking rescheduled."
+            : "Booking marked completed."
+      );
       setSelected(null);
       setCancelReason("");
       setRescheduleIso("");
@@ -305,7 +316,7 @@ export function BookingsManager({ initialBookings }: { initialBookings: BookingR
       ) : null}
 
       <div
-        className={`rounded-xl border border-slate-200 bg-white overflow-x-auto transition-opacity ${
+        className={`rounded-2xl border border-slate-200 bg-white shadow-xs overflow-x-auto transition-opacity ${
           loadingList ? "opacity-60" : "opacity-100"
         }`}
       >

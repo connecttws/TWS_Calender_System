@@ -3,7 +3,7 @@ import { jwtVerify, SignJWT } from "jose";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cacheDelete, cacheGet, cacheSet } from "@/lib/cache";
-import { prisma } from "@/lib/db";
+import { prisma, withDbRetry } from "@/lib/db";
 import { getJwtSecretBytes } from "@/lib/secrets";
 import { assertRole, getDashboardPathForRole, TenantAuthorizationError } from "@/lib/tenant-scope";
 import type { SessionPayload, UserRole } from "@/types/tenant";
@@ -356,10 +356,12 @@ export async function invalidateSessionActiveCaches(params: {
  */
 export async function assertSessionActiveInDb(session: SessionPayload): Promise<void> {
   if (session.impersonatedBy) {
-    const impersonator = await prisma.user.findUnique({
-      where: { id: session.impersonatedBy },
-      select: { isActive: true, role: true },
-    });
+    const impersonator = await withDbRetry((client) =>
+      client.user.findUnique({
+        where: { id: session.impersonatedBy! },
+        select: { isActive: true, role: true },
+      })
+    );
     if (!impersonator || !impersonator.isActive || impersonator.role !== "SUPER_ADMIN") {
       throw new TenantAuthorizationError("Impersonation session is no longer valid.", 401);
     }
@@ -378,15 +380,17 @@ export async function assertSessionActiveInDb(session: SessionPayload): Promise<
     return;
   }
 
-  const user = await prisma.user.findUnique({
-    where: { id: session.userId },
-    select: {
-      role: true,
-      isActive: true,
-      agency: { select: { status: true, externalOrganizationId: true } },
-      account: { select: { status: true, externalOrganizationId: true } },
-    },
-  });
+  const user = await withDbRetry((client) =>
+    client.user.findUnique({
+      where: { id: session.userId },
+      select: {
+        role: true,
+        isActive: true,
+        agency: { select: { status: true, externalOrganizationId: true } },
+        account: { select: { status: true, externalOrganizationId: true } },
+      },
+    })
+  );
 
   if (!user || !user.isActive) {
     await cacheSet(sessCacheKey, { ok: false, message: "Account is inactive or removed.", status: 401 }, 15);

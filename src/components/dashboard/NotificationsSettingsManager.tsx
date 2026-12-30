@@ -4,6 +4,7 @@ import { Bell, CalendarCheck2, CheckCircle2, Link2, Loader2, Save, Unlink } from
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { dispatchNavigationStart } from "@/components/NavigationProgress";
+import { useToast } from "@/components/ui/ToastProvider";
 import type { NotificationPrefs } from "@/lib/customer-validators";
 
 export function NotificationsSettingsManager({
@@ -19,6 +20,7 @@ export function NotificationsSettingsManager({
   }>;
 }) {
   const router = useRouter();
+  const toast = useToast();
   const [prefs, setPrefs] = useState<NotificationPrefs>(initialPrefs);
   const [saving, setSaving] = useState(false);
   const [connectingGoogle, setConnectingGoogle] = useState(false);
@@ -39,10 +41,13 @@ export function NotificationsSettingsManager({
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setError(data.error ?? "Failed to save notification preferences");
+        const msg = data.error ?? "Failed to save notification preferences";
+        setError(msg);
+        toast.error(msg);
         return;
       }
       setFeedback("Notification and reminder settings saved.");
+      toast.success("Notification preferences saved.");
     } finally {
       setSaving(false);
     }
@@ -72,7 +77,7 @@ export function NotificationsSettingsManager({
     <div className="grid gap-6 lg:grid-cols-2">
       <form
         onSubmit={handleSave}
-        className="rounded-xl border border-slate-200 bg-white p-5 space-y-4"
+        className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs"
       >
         <div className="flex items-center gap-2">
           <Bell className="h-4 w-4 text-slate-700" />
@@ -150,7 +155,7 @@ export function NotificationsSettingsManager({
         </div>
       </form>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <CalendarCheck2 className="h-4 w-4 text-slate-700" />

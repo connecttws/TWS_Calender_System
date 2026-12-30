@@ -2,6 +2,7 @@
 
 import { CheckCircle2, Code2, Copy, ExternalLink, Loader2, Save } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { useToast } from "@/components/ui/ToastProvider";
 import { buildEmbedSnippets } from "@/lib/customer-validators";
 
 interface EventSlugOption {
@@ -25,6 +26,7 @@ export function BookingPagesManager({
   publicBaseUrl: string;
   events: EventSlugOption[];
 }) {
+  const toast = useToast();
   const [name, setName] = useState(initialName);
   const [slug, setSlug] = useState(initialSlug);
   const [timezone, setTimezone] = useState(initialTimezone);
@@ -59,10 +61,13 @@ export function BookingPagesManager({
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setError(data.error ?? "Failed to update booking page settings");
+        const msg = data.error ?? "Failed to update booking page settings";
+        setError(msg);
+        toast.error(msg);
         return;
       }
       setFeedback("Booking page profile saved.");
+      toast.success("Booking page profile saved.");
     } finally {
       setSaving(false);
     }
@@ -71,6 +76,7 @@ export function BookingPagesManager({
   async function copyText(key: string, text: string) {
     await navigator.clipboard.writeText(text);
     setCopiedKey(key);
+    toast.info("Copied to clipboard.");
     setTimeout(() => setCopiedKey(null), 1800);
   }
 
@@ -91,7 +97,7 @@ export function BookingPagesManager({
 
       <form
         onSubmit={handleSave}
-        className="rounded-xl border border-slate-200 bg-white p-5 space-y-4"
+        className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs"
       >
         <h2 className="text-sm font-semibold text-slate-900">Public Booking Page Profile</h2>
         <div className="grid gap-4 sm:grid-cols-3">
@@ -145,7 +151,7 @@ export function BookingPagesManager({
         </div>
       </form>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Code2 className="h-4 w-4 text-slate-700" />

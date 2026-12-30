@@ -1,5 +1,7 @@
 "use client";
 
+import { Loader2 } from "lucide-react";
+import Link, { type LinkProps, useLinkStatus } from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef } from "react";
 
@@ -102,12 +104,14 @@ function NavigationProgressInner() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden"
+      className="pointer-events-none fixed inset-x-0 top-0 z-[120] h-[3px] overflow-hidden"
     >
       <div
         ref={barRef}
         className="h-full w-0 opacity-0 transition-[width,opacity] duration-200 ease-out"
-        style={{ backgroundColor: "var(--brand-primary)" }}
+        style={{
+          background: "linear-gradient(90deg, var(--brand-primary, #2563eb), #06b6d4, #3b82f6)",
+        }}
       />
     </div>
   );
@@ -118,5 +122,33 @@ export function NavigationProgress() {
     <Suspense fallback={null}>
       <NavigationProgressInner />
     </Suspense>
+  );
+}
+
+function LinkSpinner({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  return <Loader2 className={`${className} animate-spin shrink-0`} />;
+}
+
+export function PendingLink({
+  children,
+  className = "",
+  showSpinner = true,
+  spinnerClassName,
+  ...props
+}: LinkProps & {
+  children: React.ReactNode;
+  className?: string;
+  showSpinner?: boolean;
+  spinnerClassName?: string;
+  title?: string;
+  target?: string;
+}) {
+  return (
+    <Link {...props} className={className}>
+      {children}
+      {showSpinner ? <LinkSpinner className={spinnerClassName} /> : null}
+    </Link>
   );
 }

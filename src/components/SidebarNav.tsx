@@ -1,10 +1,22 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import type { NavItem } from "@/components/DashboardShell";
+
+function NavSpinner({ isActive }: { isActive: boolean }) {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  return (
+    <Loader2
+      className={`h-3.5 w-3.5 animate-spin shrink-0 ${
+        isActive ? "text-white" : "text-blue-600"
+      }`}
+    />
+  );
+}
 
 export function SidebarNav({
   items,
@@ -38,9 +50,9 @@ export function SidebarNav({
               }
               onNavigate?.();
             }}
-            className={`flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+            className={`flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all ${
               isActive
-                ? "bg-slate-900 text-white shadow-xs"
+                ? "bg-slate-900 text-white shadow-sm"
                 : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
             }`}
           >
@@ -48,7 +60,10 @@ export function SidebarNav({
             <span className="flex items-center gap-1.5 shrink-0">
               {isNavigatingTo ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin opacity-90" />
-              ) : item.badge ? (
+              ) : (
+                <NavSpinner isActive={isActive} />
+              )}
+              {item.badge ? (
                 <span
                   className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                     isActive ? "bg-slate-700 text-slate-100" : "bg-slate-100 text-slate-600"
